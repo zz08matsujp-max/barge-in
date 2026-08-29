@@ -3,15 +3,15 @@
 **A canvas a human and an AI draw on at the same time — and the human always wins.**
 
 A [WebMCP](https://github.com/webmachinelearning/webmcp) experiment. The page hands an
-agent seven drawing tools. The agent draws. You pick up the mouse and draw over it.
+agent nine tools. The agent draws. You pick up the mouse and draw over it.
 The agent's very next tool call is **refused**, and it stays refused until it looks at
 the canvas again and says out loud what you changed.
 
 Then press **▶ Replay** and watch the whole negotiation play back — including the parts
 that left no mark: every refusal, and every moment the agent had to change its plan.
 
-> Working title. Everything here is one static HTML file with no build step,
-> no dependencies, and no server.
+> Two files, no build step, no dependencies and no server. One of them,
+> `barge-in.js`, is the mechanism on its own and knows nothing about drawing.
 
 ---
 
@@ -22,22 +22,24 @@ two wheels under it while the mane was still being laid down. The whole exchange
 **sixty seconds**:
 
 ```
-18:09:31  You    drew a line (7 points)          ← barging in mid-batch
-   …      You    × 9 more
-18:09:48  AI     ⛔ Blocked canvas_batch — canvas changed by human
-18:09:56  AI     checked the state
-18:10:09  AI     ✅ new plan — a Lion Car: the round-maned lion body
-                    connected by an AXLE to the two detailed tyres the user drew
-18:10:18  AI     drew 50 shapes in ONE call
+19:18:40  You   Drew a line (9 points)          ← barging in mid-batch
+   …      You   × 7 more
+19:18:48  AI    ⛔ Blocked canvas_batch — canvas changed by human
+19:18:48  AI    Inspected the updated canvas
+19:19:02  AI    Updated the plan — A cute smiling male lion car, using the
+                completed red user-drawn wheels and connecting them to the
+                mane-body with a simple axle.
+19:19:12  AI    Drew 39 shapes in one batch
 ```
 
 The mane stopped halfway and the face never arrived, because the rest of that batch was
 dropped. What the agent said, unprompted, between the block and the redraw:
 
-> "Because lines were added right after the composition change, **drawing was safely
-> stopped.**"
-> "I am **dropping the simple wheels I had planned** and connecting the detailed tyres you
-> drew as the Lion Car's front wheels."
+> "You're still drawing on the canvas, so **my continuation paused without changing
+> anything.** I'll wait briefly, then inspect your additions before adapting again."
+
+> "Both red wheels now have hubs, inner rims, and tread marks. **I'll keep those wheel
+> details untouched** and add only the axle connection and the remaining facial features."
 
 It then drew the axle. Not "a lion that still has wheels next to it" — a lion joined to the
 human's wheels by a bar it decided to add. That is the whole thesis of the page, in one
