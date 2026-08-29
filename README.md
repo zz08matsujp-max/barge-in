@@ -374,8 +374,29 @@ the agent's paint goes underneath; in a document it means a paragraph you have t
    theirs exactly as it is.
 ```
 
-— so it has to write around you. The rest (a spreadsheet, a slide deck, a whiteboard, a room
-layout, a CAD model) is the same four rules with different nouns again.
+— so it has to write around you.
+
+Measured on the same day, first attempt, no scripting:
+
+> "You replaced paragraph 2 during the edit, so **it now belongs to you and must remain
+> unchanged.** I'll adapt the surrounding paragraphs to **present your sentence as the central
+> instruction** and keep the document concise."
+
+```
+22:12:51  You  Edited paragraph 2
+22:12:58  AI   Read the updated document
+22:13:12  AI   Updated the plan — A compact three-part explanation: live human-agent
+               editing, the user's interruption instruction, and the resulting
+               paragraph ownership.
+```
+
+It did not merely leave the sentence alone. It **restructured the document around it** — the
+one paragraph it was forbidden to touch became the thing the other two were rewritten to
+support. That is the difference between a lock and a collaboration, and it came out of the
+same `barge-in.js` with none of the canvas's code.
+
+The rest (a spreadsheet, a slide deck, a whiteboard, a room layout, a CAD model) is the same
+four rules with different nouns again.
 
 ## Build
 
