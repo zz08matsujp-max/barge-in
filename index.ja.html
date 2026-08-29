@@ -177,7 +177,7 @@
   let width = 6;
 
   // ──────────────────────────────────────────────────────────
-  // R-134｜**押せないなら、次に引かれたときに渡す。**
+  // B-1｜**押せないなら、次に引かれたときに渡す。**
   //
   // ⚠️⚠️ WebMCP はページから AI へ話しかける手段が無い。AI が動くのは
   //   会話で何か言われて、AI が道具を使うと決めたときだけである。
@@ -189,7 +189,7 @@
   //   「前回あなたが見たあと、人が何をしたか」を必ず添える。
   // ──────────────────────────────────────────────────────────
   // ──────────────────────────────────────────────────────────
-  // R-135｜**止めるのではなく、断る。**
+  // B-2｜**止めるのではなく、断る。**
   //
   // ⚠️⚠️ ページから AI を止める手段は無い（2026-08-29 実測・#521）。
   //   だが AI は3秒に1回のペースで道具を呼ぶ。**次の呼び出しを断れば、
@@ -280,7 +280,7 @@
   const stage = document.getElementById('stage');
   const turnEl = document.getElementById('turn');
 
-  // R-135｜いま誰の番か、AI を締め出しているかを、画面にはっきり出す
+  // B-2｜いま誰の番か、AI を締め出しているかを、画面にはっきり出す
   let aiUntil = 0;                       // AI が直前に描いた時刻＋余韻
   function paintTurn() {
     const now = Date.now();
@@ -388,7 +388,7 @@
       const last = shapes.slice(-6).map(s =>
         s.kind === 'text' ? `${s.by}:文字「${s.text}」` : `${s.by}:${s.kind}(${s.color})`);
 
-      // R-134｜前回この道具が呼ばれたあとに、人がやったこと
+      // B-1｜前回この道具が呼ばれたあとに、人がやったこと
       const since = events.filter(e => e.seq > seenSeq && e.by === 'you');
       const out = {
         canvas: '相対座標 0〜1。左上が (0,0)、右下が (1,1)。横縦比は 1.6:1',
@@ -413,7 +413,7 @@
       }
       seenSeq = seq; everChecked = true;
 
-      // ⭕ ここで「確認した」ことになり、描画の拒否が解ける（R-135）
+      // ⭕ ここで「確認した」ことになり、描画の拒否が解ける（B-2）
       interrupted = false;
       paintTurn();
       return out;
@@ -609,7 +609,7 @@
               // MCP と同じ形で返す。素の値しか受けない実装のために text も入れておく
               return { content: [{ type:'text', text: JSON.stringify(r) }] };
             } catch (err) {
-              // R-135｜断りは「失敗」ではない。**断ったことを画面にも残す**
+              // B-2｜断りは「失敗」ではない。**断ったことを画面にも残す**
               const refused = err instanceof Refused;
               log('AI', refused ? `⛔ ${t.name} を断った` : `${t.name} が失敗：${err.message}`);
               if (refused) flashBlock();

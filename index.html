@@ -213,7 +213,14 @@
   let width = 6;
 
   // ──────────────────────────────────────────────────────────
-  // R-134 | If you cannot push, hand it over the next time you are pulled.
+  // The B-numbers below are this project's own rules, in the order they were
+  // arrived at. Each one exists because the version before it failed; the
+  // README tells that story. (They are numbered B- so they cannot be confused
+  // with the R- series belonging to a different project of ours.)
+  // ──────────────────────────────────────────────────────────
+
+  // ──────────────────────────────────────────────────────────
+  // B-1 | If you cannot push, hand it over the next time you are pulled.
   //
   // WebMCP gives the page no way to speak to the AI. The AI acts only when
   // someone says something in the conversation and it decides to call a tool.
@@ -225,7 +232,7 @@
   // always appends "what the human did since you last looked".
   // ──────────────────────────────────────────────────────────
   // ──────────────────────────────────────────────────────────
-  // R-135 | Do not stop it. Refuse it.
+  // B-2 | Do not stop it. Refuse it.
   //
   // The page has no way to interrupt the AI (measured 2026-08-29). But the AI
   // calls a tool roughly every three seconds. Refuse the NEXT call and it feels,
@@ -296,7 +303,7 @@
   const PALETTE = ['#111827','#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7','#ec4899','#ffffff'];
 
   // ──────────────────────────────────────────────────────────
-  // R-138 | The human's marks are never painted over.
+  // B-5 | The human's marks are never painted over.
   //
   // Refusing the agent's next call is a rule you have to be told about. This one
   // you can see: whatever the agent draws, it goes UNDER. Measured 2026-08-29 —
@@ -346,7 +353,7 @@
   }
 
   // ──────────────────────────────────────────────────────────
-  // R-137 | A batch is a promise, not a fact.
+  // B-4 | A batch is a promise, not a fact.
   //
   // Batching took a lion from six minutes to one call — and closed the only
   // window the human had. Painting it slowly *as decoration* would be a lie:
@@ -366,7 +373,7 @@
   const stage = document.getElementById('stage');
   const turnEl = document.getElementById('turn');
 
-  // R-135 | Show plainly, on screen, whose turn it is and whether the AI is locked out
+  // B-2 | Show plainly, on screen, whose turn it is and whether the AI is locked out
   let aiUntil = 0;                       // when the AI last drew, plus an afterglow
   function paintTurn() {
     const now = Date.now(), st = bi.state;
@@ -504,7 +511,7 @@
       const last = shapes.slice(-6).map(s =>
         s.kind === 'text' ? `${s.by}:text "${s.text}"` : `${s.by}:${s.kind}(${s.color})`);
 
-      // R-134 | everything about the interruption comes from the module
+      // B-1 | everything about the interruption comes from the module
       const out = {
         canvas: 'Relative coordinates 0-1. (0,0) is top-left, (1,1) is bottom-right. Aspect ratio 1.6:1',
         layering: 'Everything you draw is painted UNDERNEATH the user\'s strokes. You cannot cover them, '
@@ -568,7 +575,7 @@
       const s = shapes.pop(); redraw(); note(by,'undid one', true);
       return { ok:true, removed: s ? s.kind : null, removed_by: s ? s.by : null, total: shapes.length };
     },
-    // R-136 | Seeing is not accepting.
+    // B-3 | Seeing is not accepting.
     // This is the only way out of the lock that canvas_describe hands over to.
     // Requiring `abandoning` is deliberate: a plan you have given nothing up for
     // is the old plan wearing a new sentence.
@@ -806,7 +813,7 @@
               // that only accept a plain value.
               return { content: [{ type:'text', text: JSON.stringify(r) }] };
             } catch (err) {
-              // R-135 | A refusal is not a failure. Leave the refusal on screen too.
+              // B-2 | A refusal is not a failure. Leave the refusal on screen too.
               const refused = err instanceof Refused;
               if (refused) note('ai', 'blocked — the canvas had changed', true);
               log('AI', refused ? `⛔ Blocked ${t.name} — canvas changed by human`
@@ -923,7 +930,7 @@
     paintTurn();
 
     const done = [];
-    const paint = (f) => {                       // R-138 applies here too
+    const paint = (f) => {                       // B-5 applies here too
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
       const last = done[done.length - 1], body = done.slice(0, -1);
       for (const sh of body) if (sh.by !== 'you') drawShape(sh);
