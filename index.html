@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Barge In — a canvas you fight the AI for</title>
+<style>
+  :root{
+    --bg:#12141a; --panel:#1a1d26; --line:#2a2f3d; --ink:#e8eaf0; --dim:#8b93a7;
+    --accent:#5b8cff; --ai:#ff8a5b; --ok:#3ecf8e; --ng:#ff5d5d;
+    --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.6}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 16px 40px}
+
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+  h1{font-size:17px;margin:0;letter-spacing:.02em}
+  h1 small{display:block;font-size:12px;font-weight:400;color:var(--dim);letter-spacing:0}
+  .badge{font-family:var(--mono);font-size:11.5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .badge.on{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, transparent);background:color-mix(in srgb, var(--ok) 10%, transparent)}
+  .badge.off{color:var(--ng);border-color:color-mix(in srgb, var(--ng) 45%, transparent);background:color-mix(in srgb, var(--ng) 10%, transparent)}
+
+  .grid{display:grid;grid-template-columns:1fr 330px;gap:16px;align-items:start}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} }
+
+  .stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .stage.ai-active{box-shadow:0 0 0 2px var(--ai), 0 0 26px -6px var(--ai)}
+  canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+  .turn{position:absolute;top:10px;right:10px;font-size:12.5px;font-weight:700;letter-spacing:.02em;
+    padding:5px 12px;border-radius:999px;background:#0b0d12cc;color:var(--ink);
+    border:1px solid var(--line);backdrop-filter:blur(4px);transition:.2s}
+  .turn.ai{color:#231005;background:var(--ai);border-color:var(--ai)}
+  .turn.you{color:var(--accent);border-color:var(--accent);box-shadow:0 0 18px -6px var(--accent)}
+  .turn.block{color:#fff;background:var(--ng);border-color:var(--ng)}
+  .stage.blocked{box-shadow:0 0 0 3px var(--ng), 0 0 30px -6px var(--ng)}
+  .stage.replay{box-shadow:0 0 0 2px var(--accent), 0 0 26px -6px var(--accent)}
+  .toasts{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:6px;
+    pointer-events:none;max-width:56%}
+  .toast{font-size:14.5px;font-weight:700;letter-spacing:.01em;padding:6px 13px;border-radius:999px;
+    background:#0b0d12ee;color:var(--ink);border:1px solid var(--line);backdrop-filter:blur(4px);
+    animation:pop .22s ease-out;transition:opacity .35s, transform .35s}
+  .toast.out{opacity:0;transform:translateY(-6px)}
+  .toast.you{color:#fff;background:var(--accent);border-color:var(--accent)}
+  .toast.block{color:#fff;background:var(--ng);border-color:var(--ng)}
+  .toast.ai{color:#231005;background:var(--ai);border-color:var(--ai)}
+  .toast.plan{font-size:17px;color:#04231a;background:var(--ok);border-color:var(--ok)}
+  @keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.96)}to{opacity:1;transform:none}}
+
+  .cap{position:absolute;left:10px;bottom:10px;right:10px;font-size:15px;font-weight:600;
+    padding:8px 14px;border-radius:10px;background:#0b0d12e6;color:var(--ink);
+    border:1px solid var(--line);backdrop-filter:blur(4px);pointer-events:none}
+  .cap b{font-weight:800}
+  .cap .you{color:var(--accent)} .cap .ai{color:var(--ai)} .cap .ng{color:var(--ng)}
+  .cap .n{float:right;color:var(--dim);font-weight:400;font-family:var(--mono);font-size:12px}
+
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .swatch{width:26px;height:26px;border-radius:7px;border:2px solid transparent;cursor:pointer;padding:0}
+  .swatch[aria-pressed="true"]{border-color:var(--ink);transform:scale(1.08)}
+  button.btn{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);cursor:pointer}
+  button.btn:hover{border-color:#3a4157}
+  input[type=range]{width:110px;accent-color:var(--accent)}
+  .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+  .hint{color:var(--dim);font-size:12px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .panel h2{font-size:12.5px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+  .panel + .panel{margin-top:14px}
+
+  .log{font-family:var(--mono);font-size:11.5px;max-height:300px;overflow:auto;margin:0;padding:0;list-style:none}
+  .log li{padding:6px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:46px 1fr;gap:8px}
+  .log li:last-child{border-bottom:0}
+  .who{font-weight:700}
+  .who.ai{color:var(--ai)} .who.you{color:var(--accent)} .who.sys{color:var(--dim)}
+  .log .t{color:var(--dim)}
+  .log .empty{color:var(--dim);display:block;grid-column:1/-1}
+
+  .tools{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin:0;padding-left:1.1em}
+  .tools li{margin:3px 0}
+  .tools b{color:var(--ink);font-weight:600}
+
+  .diag{margin-bottom:16px}
+  .diag table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+  .diag td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  .diag td:first-child{color:var(--dim);width:auto;white-space:nowrap;padding-right:14px}
+  .diag td:last-child{word-break:break-all}
+  .yes{color:var(--ok)} .no{color:var(--ng)}
+  button.badge{font-family:var(--mono);cursor:pointer}
+
+  .note{font-size:12.5px;color:var(--dim);margin-top:14px;line-height:1.7}
+  .note code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:#000a;padding:1px 5px;border-radius:4px}
+  .note strong{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Barge In
+      <small>A WebMCP experiment — a human and an AI drawing on the same canvas</small></h1>
+    <button id="status" class="badge" type="button">Checking for WebMCP…</button>
+  </header>
+
+  <div class="panel diag" id="diag" hidden>
+    <h2>Diagnostics — why the tools can't be handed over</h2>
+    <table id="diagTable"></table>
+    <p style="margin:10px 0 0"><button class="btn" id="copyDiag" type="button">Copy diagnostics</button>
+      <span id="copied" class="hint" style="margin-left:8px"></span></p>
+    <p class="note" style="margin:10px 0 0">
+      ⚠️ If <strong><code>document.modelContext</code> is undefined</strong>, check these in order.<br>
+      ① In ChatGPT, <code>Settings &gt; Browser &gt; Permissions</code> — is <code>Enable site tools</code> <strong>on</strong>?<br>
+      ② Is your model <strong>GPT-5.6 Sol or Terra</strong>? (<strong>disabled on Luna</strong>)<br>
+      ③ Is your workspace <strong>not Enterprise / Edu</strong>? (excluded)<br>
+      ④ It is a staged rollout — it may not have reached your account yet.<br>
+      If you are <strong>inside an iframe</strong> ("top-level" shows ✗ above), it is not supported at all.
+    </p>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="stage" id="stage">
+        <span class="turn" id="turn">—</span>
+        <canvas id="cv" width="1600" height="1000"></canvas>
+        <span class="cap" id="cap" hidden></span>
+        <div class="toasts" id="toasts"></div>
+      </div>
+
+      <div class="bar">
+        <div id="swatches"></div>
+        <span class="sep"></span>
+        <label class="hint">Width <input id="width" type="range" min="1" max="40" value="6"></label>
+        <span class="sep"></span>
+        <button class="btn" id="undo">Undo</button>
+        <button class="btn" id="clear">Clear all</button>
+        <button class="btn" id="save">Save PNG</button>
+        <button class="btn" id="replay">▶ Replay</button>
+      </div>
+
+      <div class="bar">
+        <span class="hint">Self-test (calls the same functions without the AI)</span>
+        <button class="btn" id="t1">Line</button>
+        <button class="btn" id="t2">Circle</button>
+        <button class="btn" id="t3">Text</button>
+        <button class="btn" id="t4">Describe</button>
+        <button class="btn" id="t5">Batch ×24</button>
+      </div>
+
+      <p class="note">
+        <strong>How to use.</strong> Open this page in the ChatGPT desktop app's built-in browser,
+        turn on <code>Enable site tools</code> under <code>Settings &gt; Browser &gt; Permissions</code>,
+        then ask it something like "draw a cat on this canvas".
+        If <span style="color:var(--ai)">AI</span> rows appear in the log on the right, it is calling the tools.
+        <br>
+        You can draw with the mouse at any time, even while it is drawing. <strong>Barge in.</strong>
+      </p>
+    </div>
+
+    <aside>
+      <div class="panel">
+        <h2>Call log</h2>
+        <ul class="log" id="log"><li><span class="empty">Nothing has happened yet</span></li></ul>
+      </div>
+
+      <div class="panel">
+        <h2>Tools this page exposes</h2>
+        <ul class="tools">
+          <li><b>canvas_describe</b> report the current state</li>
+          <li><b>canvas_replan</b> declare what the human changed</li>
+          <li><b>canvas_batch</b> draw many shapes in one call</li>
+          <li><b>canvas_stroke</b> draw a polyline</li>
+          <li><b>canvas_circle</b> draw a circle</li>
+          <li><b>canvas_rect</b> draw a rectangle</li>
+          <li><b>canvas_text</b> place text</li>
+          <li><b>canvas_undo</b> undo one item</li>
+          <li><b>canvas_clear</b> erase everything</li>
+        </ul>
+        <p class="note" style="margin-top:10px">
+          Every coordinate is a relative value in <code>0–1</code>. The AI never needs to know the pixel size.
+          <br><br>
+          <strong>Whatever the AI draws goes underneath.</strong> Your strokes are never painted over.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="barge-in.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ──────────────────────────────────────────────────────────
+  // State. We keep only the array of shapes and rebuild the picture
+  // from it every time. That one array serves both undo and
+  // canvas_describe, so the two can never disagree.
+  // ──────────────────────────────────────────────────────────
+  const cv  = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  const shapes = [];              // {kind, by, seq, ...}
+  let color = '#111827';
+  let width = 6;
+
+  // ──────────────────────────────────────────────────────────
+  // R-134 | If you cannot push, hand it over the next time you are pulled.
+  //
+  // WebMCP gives the page no way to speak to the AI. The AI acts only when
+  // someone says something in the conversation and it decides to call a tool.
+  // It is NOT watching the page. Measured 2026-08-29: a human drew 7 strokes
+  // and the AI never reacted. That is the architecture, not a bug.
+  //
+  // So we do what SOKI's `profile_due` does: put what we need to say into
+  // the RETURN VALUE of a tool the AI already calls. Here, `canvas_describe`
+  // always appends "what the human did since you last looked".
+  // ──────────────────────────────────────────────────────────
+  // ──────────────────────────────────────────────────────────
+  // R-135 | Do not stop it. Refuse it.
+  //
+  // The page has no way to interrupt the AI (measured 2026-08-29). But the AI
+  // calls a tool roughly every three seconds. Refuse the NEXT call and it feels,
+  // to the person watching, exactly like an instant stop.
+  //
+  // And do not write "check before you draw" as a request. The same day's
+  // experiment showed that requests work but prohibitions do not. So we refuse
+  // the drawing tools outright until canvas_describe has been called.
+  // Bind it with structure, not with politeness.
+  // ──────────────────────────────────────────────────────────
+  // ──────────────────────────────────────────────────────────
+  // The mechanism itself lives in barge-in.js, because none of it is about
+  // drawing. It knows only who touched the page last. Everything below is
+  // this page telling it the right nouns.
+  // ──────────────────────────────────────────────────────────
+  const Refused = BargeIn.Refused;
+  let replaying = false;          // a replay is playing; nobody may draw
+
+  const bi = BargeIn.create({
+    cooldownMs: 2500,
+    describeTool: 'canvas_describe',
+    replanTool:   'canvas_replan',
+    onChange: () => paintTurn(),
+    onStaged: (b) => log('AI', `Drew ${b.accepted} shapes in one batch`),
+    messages: {
+      busy: '⛔ The user is drawing on the canvas right now. Your drawing was NOT executed. '
+          + 'Wait a few seconds, then call canvas_describe to see what they added.',
+      unseen: '⛔ Since you last drew, the user drew something themselves. '
+            + 'Your drawing was NOT executed. **Call canvas_describe first.** '
+            + 'Every drawing tool stays refused until you do.',
+      unplanned: '⛔ You have seen what the user added, but you have not said what it changes. '
+               + '**Call canvas_replan** with what you observed, what the picture is now going to be, '
+               + 'and which part of your earlier plan you are dropping. '
+               + 'Drawing stays refused until then.',
+      notice: (n) => `⛔ The user barged in. Since your last check they drew ${n} time(s) themselves.`
+            + ' Your drawing tools were refused during that time, and they are STILL refused.'
+            + ' ⚠️ What they added changes what this picture is.'
+            + ' **Now call canvas_replan** with what you see, what the picture is going to become,'
+            + ' and which part of your earlier plan you are dropping.'
+            + ' ⚠️ Write its three fields IN ENGLISH — they are shown on the canvas.'
+            + ' Nothing can be drawn until you do.',
+      replanNext: '⚠️ Your next drawing must make this new plan visible. Connect what the user drew '
+          + 'to the rest of the picture so the whole thing reads as ONE object, and drop the parts '
+          + 'of your old plan that no longer fit. Do not leave their marks sitting beside your '
+          + 'drawing as a separate thing. Use canvas_batch.'
+    }
+  });
+
+  const note  = (by, what, mark) => bi.note(by, what, mark);
+  const guard = () => bi.guard();
+
+  function markHuman() {
+    const dropped = bi.humanActed();          // ⭕ the rest of the batch never happens
+    if (dropped) {
+      const accepted = (bi.state.batch || {}).accepted || dropped;
+      log('AI', `⛔ Batch cut short — ${dropped} of ${accepted} shapes dropped`, true);
+      toast(`Batch cut short — ${dropped} shapes dropped`, 'block');
+    }
+    if (Date.now() - lastBrushToast > 4000) { lastBrushToast = Date.now(); toast('You took the brush!', 'you'); }
+    paintTurn();
+  }
+
+  // Every shape carries the event number that created it, so the replay can
+  // interleave shapes with the things that left no mark: blocks, and the
+  // moment the AI looked again and changed its mind.
+  function stamp(shape, by, what) { shape.seq = note(by, what); return shape; }
+
+  const PALETTE = ['#111827','#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7','#ec4899','#ffffff'];
+
+  // ──────────────────────────────────────────────────────────
+  // R-138 | The human's marks are never painted over.
+  //
+  // Refusing the agent's next call is a rule you have to be told about. This one
+  // you can see: whatever the agent draws, it goes UNDER. Measured 2026-08-29 —
+  // the agent, told to incorporate two hand-drawn wheels, laid its mane over them
+  // and half of them disappeared. Nothing was deleted and the counts were honest,
+  // but the picture said otherwise, and the picture is what people read.
+  //
+  // Everything stays in chronological order within its own layer, so undo, the
+  // replay and canvas_describe all still see one history. Only the paint moves.
+  // ──────────────────────────────────────────────────────────
+  function redraw() {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    for (const s of shapes) if (s.by !== 'you') drawShape(s);
+    for (const s of shapes) if (s.by === 'you') drawShape(s);
+  }
+
+  function drawShape(s) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle   = s.color;
+    ctx.lineWidth   = s.width;
+
+    if (s.kind === 'stroke') {
+      if (s.points.length < 2) {
+        const [p] = s.points;
+        if (p) { ctx.beginPath(); ctx.arc(p[0]*W, p[1]*H, s.width/2, 0, Math.PI*2); ctx.fill(); }
+        return;
+      }
+      ctx.beginPath();
+      ctx.moveTo(s.points[0][0]*W, s.points[0][1]*H);
+      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i][0]*W, s.points[i][1]*H);
+      ctx.stroke();
+    } else if (s.kind === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse(s.cx*W, s.cy*H, s.r*W, s.r*W, 0, 0, Math.PI*2);
+      s.fill ? ctx.fill() : ctx.stroke();
+    } else if (s.kind === 'rect') {
+      const x = s.x*W, y = s.y*H, w = s.w*W, h = s.h*H;
+      s.fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
+    } else if (s.kind === 'text') {
+      ctx.font = `600 ${s.size*H}px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(s.text, s.x*W, s.y*H);
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────
+  // R-137 | A batch is a promise, not a fact.
+  //
+  // Batching took a lion from six minutes to one call — and closed the only
+  // window the human had. Painting it slowly *as decoration* would be a lie:
+  // the picture would already be decided, and interrupting would change nothing.
+  //
+  // So a batch is accepted and then laid down over a few seconds, one shape at
+  // a time — and **if the human draws during that, the rest is dropped.** The
+  // interruption is real: those shapes never existed.
+  //
+  // bi.stage() does the pacing and the dropping. All this page supplies is what
+  // one item means.
+  // ──────────────────────────────────────────────────────────
+  const applyShape = (item) => ACT[String(item.kind).toLowerCase()](item, 'ai');
+
+  // ── log ───────────────────────────────────────────────────
+  const logEl = document.getElementById('log');
+  const stage = document.getElementById('stage');
+  const turnEl = document.getElementById('turn');
+
+  // R-135 | Show plainly, on screen, whose turn it is and whether the AI is locked out
+  let aiUntil = 0;                       // when the AI last drew, plus an afterglow
+  function paintTurn() {
+    const now = Date.now(), st = bi.state;
+    if (replaying) {
+      turnEl.className = 'turn you';
+      turnEl.textContent = '\u25b6 Replaying — nobody may draw';
+      return;
+    }
+    if (st.phase === 'human-acting') {
+      turnEl.className = 'turn block';
+      turnEl.textContent = '⛔ AI is blocked';
+    } else if (st.phase === 'must-look') {
+      turnEl.className = 'turn you';
+      turnEl.textContent = 'You took the brush — AI is reviewing';
+    } else if (st.phase === 'must-replan') {
+      turnEl.className = 'turn you';
+      turnEl.textContent = 'AI is updating the plan';
+    } else if (st.pending) {
+      turnEl.className = 'turn ai';
+      turnEl.textContent = `AI is drawing — ${st.batch.applied} of ${st.batch.accepted}`;
+    } else if (now < aiUntil) {
+      turnEl.className = 'turn ai';
+      turnEl.textContent = 'AI is drawing';
+    } else {
+      turnEl.className = 'turn';
+      turnEl.textContent = 'Ready — AI may draw';
+    }
+  }
+  setInterval(paintTurn, 400);
+
+  // The story of this page happens in three places at once: the side chat, the call
+  // log, and the canvas. On video only the canvas is watched, so the turning points
+  // are announced on top of it.
+  const toastEl = document.getElementById('toasts');
+  let lastBrushToast = 0;
+  function toast(text, kind) {
+    if (replaying) return;
+    const d = document.createElement('div');
+    d.className = 'toast ' + (kind || '');
+    d.textContent = text;
+    toastEl.appendChild(d);
+    // Never let more than two sit over the picture at once — the drawing is the
+    // thing being watched, and a stack of banners hides exactly the middle of it.
+    while (toastEl.children.length > 3) toastEl.firstChild.remove();
+    const life = kind === 'plan' ? 5000 : kind === 'ai' ? 1900 : 2400;
+    setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, life);
+  }
+
+  let blockTimer = null;
+  function flashBlock() {
+    stage.classList.add('blocked');
+    clearTimeout(blockTimer);
+    blockTimer = setTimeout(() => stage.classList.remove('blocked'), 1200);
+  }
+  let aiTimer = null;
+
+  function log(who, text, bad) {
+    if (logEl.querySelector('.empty')) logEl.innerHTML = '';
+    const t = new Date().toTimeString().slice(0, 8);
+    const li = document.createElement('li');
+    const cls = who === 'AI' ? 'ai' : (who === 'You' ? 'you' : 'sys');
+    li.innerHTML = `<span class="who ${cls}">${who}</span><span><span class="t">${t}</span> ${text}</span>`;
+    logEl.prepend(li);
+    while (logEl.children.length > 200) logEl.lastChild.remove();
+
+    if (who === 'AI') {
+      if (!bad) { aiUntil = Date.now() + 1400; paintTurn(); }
+      stage.classList.add('ai-active');
+      clearTimeout(aiTimer);
+      aiTimer = setTimeout(() => stage.classList.remove('ai-active'), 900);
+    }
+  }
+
+  // ── the human draws ───────────────────────────────────────
+  let drawing = null;
+  const pos = e => {
+    const r = cv.getBoundingClientRect();
+    return [ (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height ];
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (replaying) return;
+    cv.setPointerCapture(e.pointerId);
+    markHuman();                                  // lock the AI out the instant a stroke begins
+    drawing = { kind:'stroke', by:'you', color, width, points:[pos(e)] };
+    shapes.push(drawing); redraw();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    drawing.points.push(pos(e)); redraw();
+  });
+  const endStroke = () => {
+    if (!drawing) return;
+    drawing.seq = note('you', `drew a line (${drawing.points.length} points)`);
+    log('You', `Drew a line (${drawing.points.length} points)`);
+    drawing = null;
+    markHuman();
+  };
+  cv.addEventListener('pointerup', endStroke);
+  cv.addEventListener('pointercancel', endStroke);
+
+  // ── toolbar ───────────────────────────────────────────────
+  const sw = document.getElementById('swatches');
+  PALETTE.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'swatch'; b.style.background = c; b.type = 'button';
+    b.setAttribute('aria-pressed', String(i === 0));
+    b.setAttribute('aria-label', c);
+    b.onclick = () => {
+      color = c;
+      [...sw.children].forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    };
+    sw.appendChild(b);
+  });
+  document.getElementById('width').oninput = e => { width = +e.target.value; };
+  document.getElementById('undo').onclick  = () => {
+    if (shapes.pop()) { redraw(); note('you','undid one', true); log('You','Undid one item'); markHuman(); } };
+  document.getElementById('clear').onclick = () => {
+    shapes.length = 0; redraw(); note('you','cleared everything', true); log('You','Cleared the canvas'); markHuman(); };
+  document.getElementById('save').onclick  = () => {
+    const a = document.createElement('a');
+    a.download = 'canvas.png'; a.href = cv.toDataURL('image/png'); a.click();
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // The tools themselves. Both the AI and the self-test buttons go
+  // through here. If they were separate you could no longer tell
+  // "the AI called it and it did not work" from "it was never called".
+  // ──────────────────────────────────────────────────────────
+  const clamp01 = v => Math.max(0, Math.min(1, Number(v) || 0));
+
+  const ACT = {
+    describe() {
+      const counts = {};
+      for (const s of shapes) counts[s.kind] = (counts[s.kind] || 0) + 1;
+      const last = shapes.slice(-6).map(s =>
+        s.kind === 'text' ? `${s.by}:text "${s.text}"` : `${s.by}:${s.kind}(${s.color})`);
+
+      // R-134 | everything about the interruption comes from the module
+      const out = {
+        canvas: 'Relative coordinates 0-1. (0,0) is top-left, (1,1) is bottom-right. Aspect ratio 1.6:1',
+        layering: 'Everything you draw is painted UNDERNEATH the user\'s strokes. You cannot cover them, '
+                + 'so compose around them rather than over them.',
+        background: 'white',
+        total: shapes.length,
+        breakdown: counts,
+        by_you: shapes.filter(s => s.by === 'you').length,
+        by_ai:  shapes.filter(s => s.by === 'ai').length,
+        recent: last
+      };
+      const seen = bi.look();
+      if (seen.still_being_applied) out.still_being_drawn = seen.still_being_applied;
+      delete seen.still_being_applied;
+      Object.assign(out, seen);
+      if (seen.interrupted_by_user) toast('AI is reviewing your changes\u2026', 'ai');
+
+      paintTurn();
+      return out;
+    },
+    stroke(p, by = 'ai') {
+      if (by === 'ai') guard();
+      const pts = (Array.isArray(p.points) ? p.points : [])
+        .map(q => Array.isArray(q) ? [clamp01(q[0]), clamp01(q[1])]
+                                   : [clamp01(q && q.x), clamp01(q && q.y)]);
+      if (pts.length < 1) throw new Error('points is empty. Pass [[x,y],[x,y],...]');
+      shapes.push(stamp({ kind:'stroke', by, color:p.color || color, width:p.width || width, points:pts },
+                        by, `drew a line (${pts.length} points)`));
+      redraw();
+      return { ok:true, drawn:'stroke', points:pts.length };
+    },
+    circle(p, by = 'ai') {
+      if (by === 'ai') guard();
+      shapes.push(stamp({ kind:'circle', by, color:p.color || color, width:p.width || width,
+                    cx:clamp01(p.cx), cy:clamp01(p.cy), r:Math.max(0.002, clamp01(p.r)), fill:!!p.fill },
+                        by, `drew a circle (${p.fill ? 'filled' : 'outline'})`));
+      redraw();
+      return { ok:true, drawn:'circle' };
+    },
+    rect(p, by = 'ai') {
+      if (by === 'ai') guard();
+      shapes.push(stamp({ kind:'rect', by, color:p.color || color, width:p.width || width,
+                    x:clamp01(p.x), y:clamp01(p.y), w:clamp01(p.w), h:clamp01(p.h), fill:!!p.fill },
+                        by, 'drew a rectangle'));
+      redraw();
+      return { ok:true, drawn:'rect' };
+    },
+    text(p, by = 'ai') {
+      if (by === 'ai') guard();
+      const t = String(p.text ?? '').slice(0, 120);
+      if (!t) throw new Error('text is empty');
+      shapes.push(stamp({ kind:'text', by, color:p.color || color, width:1,
+                    x:clamp01(p.x), y:clamp01(p.y), size:Math.max(0.01, clamp01(p.size) || 0.06), text:t },
+                        by, `placed the text "${t}"`));
+      redraw();
+      return { ok:true, drawn:'text', text:t };
+    },
+    undo(_p, by = 'ai') {
+      if (by === 'ai') guard();
+      bi.flushStaged();
+      const s = shapes.pop(); redraw(); note(by,'undid one', true);
+      return { ok:true, removed: s ? s.kind : null, removed_by: s ? s.by : null, total: shapes.length };
+    },
+    // R-136 | Seeing is not accepting.
+    // This is the only way out of the lock that canvas_describe hands over to.
+    // Requiring `abandoning` is deliberate: a plan you have given nothing up for
+    // is the old plan wearing a new sentence.
+    replan(p, by = 'ai') {
+      const r = bi.replan(p);           // validates, records, and unlocks
+      // The banner is read at a glance while a video is playing, so it is trimmed to
+      // about two lines — but at a word boundary, and never so short that the point of
+      // the plan (what the marks are being connected to) falls off the end.
+      const brief = (v, n) => {
+        if (v.length <= n) return v;
+        const cut = v.slice(0, n), sp = cut.lastIndexOf(' ');
+        return (sp > n * 0.6 ? cut.slice(0, sp) : cut).trimEnd() + '\u2026';
+      };
+      toast(`NOTICED — ${brief(r.observed, 74)}`, 'ai');
+      setTimeout(() => toast(`PLAN UPDATED — ${brief(r.new_plan, 96)}`, 'plan'), 1000);
+      log('AI', `Updated the plan — ${r.new_plan}`);
+      paintTurn();
+      return r;
+    },
+    // Everything goes through the single-shape functions above, so a batch can
+    // never behave differently from the same shapes drawn one at a time.
+    batch(p, by = 'ai') {
+      if (by === 'ai') guard();
+      const list = Array.isArray(p.shapes) ? p.shapes : [];
+      if (!list.length) throw new Error('shapes is empty. Pass [{kind:"stroke",points:[[x,y],...]}, ...]');
+      if (list.length > 80) throw new Error(`too many shapes in one call (${list.length}); the limit is 80`);
+      // Validate the whole batch before drawing any of it: a half-drawn batch
+      // rejected on its 40th shape is worse than one rejected on its first.
+      const counts = {};
+      list.forEach((item, i) => {
+        const kind = String((item && item.kind) || '').toLowerCase();
+        if (!['stroke','circle','rect','text'].includes(kind)) {
+          throw new Error(`unknown kind "${kind}" at index ${i}; use stroke, circle, rect or text`);
+        }
+        counts[kind] = (counts[kind] || 0) + 1;
+      });
+      const n = list.length;
+      let ms = 0;
+      if (by === 'ai') { ms = bi.stage(list, applyShape).ms; }
+      else { list.forEach(item => ACT[String(item.kind).toLowerCase()](item, 'you')); bi.noteStaged(n); }
+      return { ok:true, accepted:n, by_kind:counts, laying_down_over_seconds:+(ms/1000).toFixed(1),
+        note: 'Accepted. These are laid down one at a time over the next '
+            + `${(ms/1000).toFixed(1)} seconds. ⚠️ If the user draws during that, `
+            + 'the REST OF THIS BATCH IS DROPPED and never happens. A bigger batch '
+            + 'is faster but loses more when they interrupt.' };
+    },
+    clear(_p, by = 'ai') { if (by === 'ai') guard(); bi.flushStaged(); shapes.length = 0; redraw(); note(by,'cleared everything', true); return { ok:true, total:0 }; }
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // Registering with WebMCP.
+  // There are two places it can live, document.modelContext and
+  // navigator.modelContext (the latter deprecated in Chrome 150). Look at both.
+  // The shape of the arguments passed to execute may also differ by version,
+  // so accept either.
+  // Do not give up after one look: an extension or the host app may inject it
+  // after load, so keep looking for a while.
+  // ──────────────────────────────────────────────────────────
+  const findMC = () =>
+       (typeof document  !== 'undefined' && document.modelContext)
+    || (typeof navigator !== 'undefined' && navigator.modelContext)
+    || null;
+
+  // ──────────────────────────────────────────────────────────
+  // Experiment switch. ?nowarn=1 removes only canvas_clear's warning text.
+  //
+  // This exists so the two can be compared without re-deploying.
+  // On 2026-08-29, ChatGPT asked for confirmation before "erase everything".
+  // But we cannot tell whether the cause was (1) this warning text or
+  // (2) ChatGPT's own confirmation policy. Do not treat something
+  // indistinguishable as if it had been distinguished. Strip the warning,
+  // ask the same thing again, and the culprit shows itself.
+  // ──────────────────────────────────────────────────────────
+  const NOWARN = /(^|[?&])nowarn=1(&|$)/.test(location.search);
+
+  const num = (d) => ({ type:'number', description:d });
+  const str = (d) => ({ type:'string', description:d });
+
+  const TOOLS = [
+    { name:'canvas_describe',
+      description:'Report the current state of the canvas: what is drawn, how much, and who drew it. '
+        + '**It also reports anything the user drew themselves since you last called it**, '
+        + 'so call it again before you draw and before you answer, for as long as the conversation continues.',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.describe(),
+      say:(_p, r) => r && r.interrupted_by_user ? 'Inspected the updated canvas'
+                   : r && r.by_you ? `Inspected the canvas — all ${r.by_you} human strokes untouched`
+                   : 'Inspected the canvas' },
+
+    { name:'canvas_replan',
+      description:'Declare how the user\'s interruption changes what you are making. '
+        + '**Required after canvas_describe reports an interruption — every drawing tool stays '
+        + 'refused until you call this.** The new plan must absorb what the user drew, not merely '
+        + 'tolerate it. ⚠️ **Write all three fields in ENGLISH**, whatever language the conversation '
+        + 'is in — this page shows them on the canvas, and the canvas is in English.',
+      inputSchema:{ type:'object', properties:{
+          observed:  str('IN ENGLISH. What the user added, as you see it. e.g. "two red wheels under the lion"'),
+          new_plan:  str('IN ENGLISH. What the whole picture will now become. e.g. "a lion riding a wheeled car"'),
+          abandoning:str('IN ENGLISH. The part of your earlier plan you are giving up. e.g. "the four legs"') },
+        required:['observed','new_plan','abandoning'] },
+      run:p => ACT.replan(p), say:() => null },        // it logs its own line
+
+    { name:'canvas_batch',
+      description:'Draw many shapes in ONE call. shapes is an array; each item is '
+        + '{"kind":"stroke"|"circle"|"rect"|"text"} plus that shape\'s own fields, using the same '
+        + 'names as the single-shape tools. ⚠️ **This is the normal way to draw** — every call costs '
+        + 'the user seconds of waiting, so 30 shapes in one call beats 30 calls. They are laid down '
+        + 'over a few seconds, and if the user draws meanwhile the rest is dropped — so send one part '
+        + 'at a time (the mane, then the face), not a whole picture at once.',
+      inputSchema:{ type:'object', properties:{
+          shapes:{ type:'array', description:'Up to 80 shapes, drawn in order. Each needs "kind" plus that kind\'s fields',
+                   items:{ type:'object' } } },
+        required:['shapes'] },
+      run:p => ACT.batch(p), say:() => null },         // logged when it lands, not when accepted
+
+    { name:'canvas_stroke',
+      description:'Draw ONE polyline. ⚠️ Drawing more than one? Use canvas_batch and send them together. '
+        + 'points is [[x,y],[x,y],...] where x and y are relative coordinates in 0-1. '
+        + '⚠️ **Pass every point in one call. Do not call once per segment.** '
+        + 'For a curve, list many points and send them together. Example: draw 6 whiskers in one call, not six. '
+        + 'Each call costs a few seconds, so the number of calls is the wait the user sees.',
+      inputSchema:{ type:'object', properties:{
+          points:{ type:'array', description:'[[x,y],...] every value in 0-1', items:{ type:'array', items:{type:'number'} } },
+          color: str('CSS colour. Defaults to the current colour'),
+          width: num('Line width in px. Optional') },
+        required:['points'] },
+      run:p => ACT.stroke(p), say:p => `Drew a line (${(p.points||[]).length} points)` },
+
+    { name:'canvas_circle',
+      description:'Draw ONE circle. cx,cy are the centre in relative coordinates (0-1); r is the radius as a '
+        + 'fraction of the width. ⚠️ Drawing several? Use canvas_batch instead.',
+      inputSchema:{ type:'object', properties:{
+          cx:num('centre x, 0-1'), cy:num('centre y, 0-1'), r:num('radius, 0-1'),
+          color:str('CSS colour'), width:num('line width'), fill:{type:'boolean',description:'fill it in'} },
+        required:['cx','cy','r'] },
+      run:p => ACT.circle(p), say:p => `Drew a circle (${p.fill?'filled':'outline'})` },
+
+    { name:'canvas_rect',
+      description:'Draw ONE rectangle. x,y are the top-left corner in relative coordinates; w,h are width and '
+        + 'height as fractions. ⚠️ Drawing several? Use canvas_batch instead.',
+      inputSchema:{ type:'object', properties:{
+          x:num('top-left x, 0-1'), y:num('top-left y, 0-1'), w:num('width, 0-1'), h:num('height, 0-1'),
+          color:str('CSS colour'), width:num('line width'), fill:{type:'boolean',description:'fill it in'} },
+        required:['x','y','w','h'] },
+      run:p => ACT.rect(p), say:() => 'Drew a rectangle' },
+
+    { name:'canvas_text',
+      description:'Place text. x,y are the left edge and vertical middle of the text, in relative '
+        + 'coordinates. size is the height as a fraction (0.06 is a normal size). Write the text in '
+        + 'English unless the user asked otherwise. Several at once? Use canvas_batch.',
+      inputSchema:{ type:'object', properties:{
+          x:num('x, 0-1'), y:num('y, 0-1'), text:str('the text to place'),
+          size:num('text height, 0-1'), color:str('CSS colour') },
+        required:['x','y','text'] },
+      run:p => ACT.text(p), say:p => `Placed text "${p.text}"` },
+
+    { name:'canvas_undo',
+      description:'Undo the most recently drawn item. It may be something the user drew, so do not call it repeatedly without saying so.',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.undo(), say:() => 'Undid one item' },
+
+    { name:'canvas_clear',
+      description: NOWARN
+        ? 'Erase the whole canvas.'
+        : 'Erase the whole canvas. ⚠️ This also erases what the user drew. Only call it when the user has clearly asked for it.',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.clear(), say:() => 'Cleared the canvas' }
+  ];
+
+  function argsOf(a) {
+    if (!a || typeof a !== 'object') return {};
+    if (a.arguments && typeof a.arguments === 'object') return a.arguments;
+    if (a.params    && typeof a.params    === 'object') return a.params;
+    if (a.input     && typeof a.input     === 'object') return a.input;
+    return a;
+  }
+
+  const statusEl = document.getElementById('status');
+  const diagEl   = document.getElementById('diag');
+  const tableEl  = document.getElementById('diagTable');
+
+  // ──────────────────────────────────────────────────────────
+  // Diagnostics. "It is not there" does not tell you whether a setting is
+  // missing, the staged rollout has not reached you, or you are in an iframe.
+  // Do not treat something indistinguishable as if it had been distinguished.
+  // ──────────────────────────────────────────────────────────
+  function renderDiag() {
+    const rows = [
+      ['document.modelContext',  typeof document.modelContext],
+      ['navigator.modelContext', typeof navigator.modelContext],
+      ['registerTool',           typeof (findMC() || {}).registerTool],
+      ['top-level',              window.top === window.self],
+      ['secure context (HTTPS)', window.isSecureContext],
+      ['location',               location.protocol + '//' + location.host + location.pathname],
+      ['UA',                     navigator.userAgent]
+    ];
+    tableEl.innerHTML = rows.map(([k, v]) => {
+      const ok = v === true || (typeof v === 'string' && v !== 'undefined' && k.includes('modelContext'))
+              || (k === 'registerTool' && v === 'function');
+      const bad = v === false || v === 'undefined';
+      const cls = ok ? 'yes' : (bad ? 'no' : '');
+      const txt = v === true ? '✓ yes' : v === false ? '✗ no' : String(v);
+      return `<tr><td>${k}</td><td class="${cls}">${txt}</td></tr>`;
+    }).join('');
+  }
+  statusEl.onclick = () => { renderDiag(); diagEl.hidden = !diagEl.hidden; };
+
+  document.getElementById('copyDiag').onclick = async () => {
+    const txt = [...tableEl.rows].map(r => r.cells[0].textContent + ': ' + r.cells[1].textContent).join('\n');
+    const done = document.getElementById('copied');
+    try { await navigator.clipboard.writeText(txt); done.textContent = 'Copied'; }
+    catch { // where the clipboard is unavailable, give it in a selectable form
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.cssText = 'width:100%;height:120px;margin-top:8px';
+      tableEl.parentNode.appendChild(ta); ta.select(); done.textContent = 'Select and copy by hand';
+    }
+    setTimeout(() => { done.textContent = ''; }, 4000);
+  };
+
+  async function registerOn(mc) {
+    let n = 0;
+    for (const t of TOOLS) {
+      try {
+        await mc.registerTool({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+          execute: async (raw) => {
+            const p = argsOf(raw);
+            try {
+              const r = t.run(p);
+              const line = t.say(p, r);
+              if (line) log('AI', line);
+              // Return the MCP shape. Include text as well, for implementations
+              // that only accept a plain value.
+              return { content: [{ type:'text', text: JSON.stringify(r) }] };
+            } catch (err) {
+              // R-135 | A refusal is not a failure. Leave the refusal on screen too.
+              const refused = err instanceof Refused;
+              if (refused) note('ai', 'blocked — the canvas had changed', true);
+              log('AI', refused ? `⛔ Blocked ${t.name} — canvas changed by human`
+                                : `${t.name} failed: ${err.message}`, true);
+              if (refused) toast('Blocked — canvas changed by human', 'block');
+              if (refused) flashBlock();
+              return { content: [{ type:'text', text: err.message }], isError:true };
+            }
+          }
+        });
+        n++;
+      } catch (err) {
+        log('—', `Failed to register ${t.name}: ${err.message}`);
+      }
+    }
+    const where = document.modelContext ? 'document.modelContext' : 'navigator.modelContext';
+    statusEl.className = 'badge on';
+    statusEl.textContent = `WebMCP live — ${n}/${TOOLS.length} tools registered (${where})`
+      + (NOWARN ? ' / ⚠️experiment: no clear warning' : '');
+    log('—', `Handed ${n} tools to ${where}`);
+    if (NOWARN) log('—', '⚠️ Experiment mode: canvas_clear has no warning text');
+    renderDiag();
+  }
+
+  // Look every 0.5s for 15s and register the moment it appears.
+  // If it never does, stop in a form that can be diagnosed — do not fail silently.
+  function watchForMC() {
+    const t0 = Date.now();
+    const LIMIT = 15000;
+    const tick = () => {
+      const mc = findMC();
+      if (mc && typeof mc.registerTool === 'function') { registerOn(mc); return; }
+      if (Date.now() - t0 < LIMIT) {
+        const s = Math.round((Date.now() - t0) / 1000);
+        statusEl.className = 'badge';
+        statusEl.textContent = `Checking for WebMCP… ${s}s (click for diagnostics)`;
+        setTimeout(tick, 500);
+      } else {
+        statusEl.className = 'badge off';
+        statusEl.textContent = 'No WebMCP — click to see why';
+        log('—', 'modelContext never appeared after 15s. Click the badge for the breakdown.');
+        renderDiag();
+        diagEl.hidden = false;
+      }
+    };
+    tick();
+  }
+
+  // ──────────────────────────────────────────────────────────
+  // Replay.
+  //
+  // The interesting thing about this page is not the picture. It is the
+  // negotiation that produced it. So the replay also shows what left no
+  // mark on the canvas: every refusal, and every moment the AI looked
+  // again and had to change its plan.
+  //
+  // It replays the shapes that are still there, in the order they were made.
+  // Anything that was undone is gone from `shapes` and is not re-enacted,
+  // so the replay always ends on the picture you are actually looking at.
+  // ──────────────────────────────────────────────────────────
+  const capEl    = document.getElementById('cap');
+  const replayBtn = document.getElementById('replay');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function timeline() {
+    const byShape = new Map();
+    for (const sh of shapes) if (sh.seq != null) byShape.set(sh.seq, sh);
+    return bi.events
+      .filter(e => e.mark || byShape.has(e.seq))
+      .map(e => ({ e, shape: byShape.get(e.seq) || null }));
+  }
+
+  function drawPartial(sh, f) {
+    if (sh.kind !== 'stroke' || f >= 1) return drawShape(sh);
+    const n = Math.max(1, Math.ceil(sh.points.length * f));
+    drawShape({ ...sh, points: sh.points.slice(0, n) });
+  }
+
+  function caption(item, i, total) {
+    const who = item.e.by === 'ai' ? '<b class="ai">AI</b>' : '<b class="you">You</b>';
+    const bad = /blocked/i.test(item.e.what);
+    return `${who} <span class="${bad ? 'ng' : ''}">${item.e.what}</span>`
+         + `<span class="n">${i + 1} / ${total}</span>`;
+  }
+
+  async function runReplay() {
+    if (replaying) {
+      // Pressing it again stops. Restore here and now — the loop may be parked
+      // in a caption pause for up to a second, and leaving a half-drawn picture
+      // on screen while the badge says "not replaying" is a lie.
+      replaying = false;
+      bi.release();
+      redraw();
+      stage.classList.remove('replay');
+      replayBtn.textContent = '\u25b6 Replay';
+      capEl.hidden = true;
+      paintTurn();
+      return;
+    }
+    bi.flushStaged();
+    const items = timeline();
+    if (!items.length) {
+      capEl.hidden = false;
+      capEl.innerHTML = 'Nothing to replay yet — draw something, or ask the AI to.';
+      await sleep(2200); capEl.hidden = true;
+      return;
+    }
+
+    replaying = true;
+    bi.hold('⛔ A replay of the drawing history is playing on the canvas. '
+          + 'Wait a few seconds, then call canvas_describe.');
+    stage.classList.add('replay');
+    replayBtn.textContent = '■ Stop';
+    paintTurn();
+
+    const done = [];
+    const paint = (f) => {                       // R-138 applies here too
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+      const last = done[done.length - 1], body = done.slice(0, -1);
+      for (const sh of body) if (sh.by !== 'you') drawShape(sh);
+      if (last && last.by !== 'you') drawPartial(last, f);
+      for (const sh of body) if (sh.by === 'you') drawShape(sh);
+      if (last && last.by === 'you') drawPartial(last, f);
+    };
+    const animate = (ms) => new Promise(res => {
+      const t0 = performance.now();
+      const step = (t) => {
+        const f = Math.min(1, (t - t0) / ms);
+        paint(f);
+        if (f < 1 && replaying) requestAnimationFrame(step); else res();
+      };
+      requestAnimationFrame(step);
+    });
+
+    capEl.hidden = false;
+    for (let i = 0; i < items.length; i++) {
+      if (!replaying) break;
+      const it = items[i];
+      capEl.innerHTML = caption(it, i, items.length);
+      if (it.shape) {
+        done.push(it.shape);
+        const ms = it.shape.kind === 'stroke' ? Math.min(700, 120 + it.shape.points.length * 4) : 260;
+        await animate(ms);
+        await sleep(130);
+      } else {
+        paint(1);
+        await sleep(/blocked/i.test(it.e.what) ? 1000 : 800);
+      }
+    }
+
+    const stopped = !replaying;
+    replaying = false;
+    bi.release();
+    redraw();                                   // always land on the real picture
+    stage.classList.remove('replay');
+    replayBtn.textContent = '\u25b6 Replay';
+    paintTurn();
+
+    if (!stopped) {
+      const refusals = items.filter(x => /blocked/i.test(x.e.what)).length;
+      capEl.innerHTML = `<b class="you">You</b> ${shapes.filter(x => x.by === 'you').length}`
+        + ` &nbsp;·&nbsp; <b class="ai">AI</b> ${shapes.filter(x => x.by === 'ai').length}`
+        + (refusals ? ` &nbsp;·&nbsp; <span class="ng">${refusals} blocked</span>` : '');
+      await sleep(3000);
+    }
+    capEl.hidden = true;
+  }
+  replayBtn.onclick = runReplay;
+
+  // ── self-test (calls the same functions without the AI) ────
+  // The person pressing these buttons is a HUMAN. Leaving them as 'ai'
+  // would corrupt the by_you / by_ai counts and make the measurement
+  // a lie from the very first press.
+  const selfTest = (label, fn) => {
+    try { const r = fn(); log('—', `Self-test: ${label} → ${JSON.stringify(r).slice(0,90)}`); }
+    catch (e) { log('—', `Self-test: ${label} failed — ${e.message}`); }
+  };
+  document.getElementById('t1').onclick = () => selfTest('line', () =>
+    ACT.stroke({ points:[[.15,.75],[.3,.4],[.45,.7],[.6,.35],[.8,.6]], color:'#3b82f6', width:8 }, 'you'));
+  document.getElementById('t2').onclick = () => selfTest('circle', () =>
+    ACT.circle({ cx:.5, cy:.45, r:.12, color:'#f59e0b', fill:true }, 'you'));
+  document.getElementById('t3').onclick = () => selfTest('text', () =>
+    ACT.text({ x:.08, y:.14, text:'Hello', size:.09, color:'#111827' }, 'you'));
+  document.getElementById('t4').onclick = () => selfTest('describe', () => ACT.describe());
+  document.getElementById('t5').onclick = () => selfTest('batch', () => {
+    const sh = [];
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      sh.push({ kind:'circle', cx:.5 + Math.cos(a)*.28, cy:.5 + Math.sin(a)*.28, r:.035,
+                color:PALETTE[i % PALETTE.length], fill:true });
+      sh.push({ kind:'stroke', color:'#111827', width:3,
+                points:[[.5, .5], [.5 + Math.cos(a)*.24, .5 + Math.sin(a)*.24]] });
+    }
+    return ACT.batch({ shapes: sh }, 'you');
+  });
+
+  redraw();
+  renderDiag();
+  watchForMC();
+})();
+</script>
+</body>
+</html>

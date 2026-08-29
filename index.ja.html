@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>AIと取り合うキャンバス — WebMCP 実験</title>
+<style>
+  :root{
+    --bg:#12141a; --panel:#1a1d26; --line:#2a2f3d; --ink:#e8eaf0; --dim:#8b93a7;
+    --accent:#5b8cff; --ai:#ff8a5b; --ok:#3ecf8e; --ng:#ff5d5d;
+    --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.6}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 16px 40px}
+
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+  h1{font-size:17px;margin:0;letter-spacing:.02em}
+  h1 small{display:block;font-size:12px;font-weight:400;color:var(--dim);letter-spacing:0}
+  .badge{font-family:var(--mono);font-size:11.5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .badge.on{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, transparent);background:color-mix(in srgb, var(--ok) 10%, transparent)}
+  .badge.off{color:var(--ng);border-color:color-mix(in srgb, var(--ng) 45%, transparent);background:color-mix(in srgb, var(--ng) 10%, transparent)}
+
+  .grid{display:grid;grid-template-columns:1fr 330px;gap:16px;align-items:start}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} }
+
+  .stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .stage.ai-active{box-shadow:0 0 0 2px var(--ai), 0 0 26px -6px var(--ai)}
+  canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+  .turn{position:absolute;top:10px;right:10px;font-size:12.5px;font-weight:700;letter-spacing:.02em;
+    padding:5px 12px;border-radius:999px;background:#0b0d12cc;color:var(--ink);
+    border:1px solid var(--line);backdrop-filter:blur(4px);transition:.2s}
+  .turn.ai{color:#231005;background:var(--ai);border-color:var(--ai)}
+  .turn.you{color:var(--accent);border-color:var(--accent);box-shadow:0 0 18px -6px var(--accent)}
+  .turn.block{color:#fff;background:var(--ng);border-color:var(--ng)}
+  .stage.blocked{box-shadow:0 0 0 3px var(--ng), 0 0 30px -6px var(--ng)}
+
+
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .swatch{width:26px;height:26px;border-radius:7px;border:2px solid transparent;cursor:pointer;padding:0}
+  .swatch[aria-pressed="true"]{border-color:var(--ink);transform:scale(1.08)}
+  button.btn{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);cursor:pointer}
+  button.btn:hover{border-color:#3a4157}
+  input[type=range]{width:110px;accent-color:var(--accent)}
+  .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+  .hint{color:var(--dim);font-size:12px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .panel h2{font-size:12.5px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+  .panel + .panel{margin-top:14px}
+
+  .log{font-family:var(--mono);font-size:11.5px;max-height:300px;overflow:auto;margin:0;padding:0;list-style:none}
+  .log li{padding:6px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:46px 1fr;gap:8px}
+  .log li:last-child{border-bottom:0}
+  .who{font-weight:700}
+  .who.ai{color:var(--ai)} .who.you{color:var(--accent)} .who.sys{color:var(--dim)}
+  .log .t{color:var(--dim)}
+  .log .empty{color:var(--dim);display:block;grid-column:1/-1}
+
+  .tools{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin:0;padding-left:1.1em}
+  .tools li{margin:3px 0}
+  .tools b{color:var(--ink);font-weight:600}
+
+  .diag{margin-bottom:16px}
+  .diag table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px}
+  .diag td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  .diag td:first-child{color:var(--dim);width:auto;white-space:nowrap;padding-right:14px}
+  .diag td:last-child{word-break:break-all}
+  .yes{color:var(--ok)} .no{color:var(--ng)}
+  button.badge{font-family:var(--mono);cursor:pointer}
+
+  .note{font-size:12.5px;color:var(--dim);margin-top:14px;line-height:1.7}
+  .note code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:#000a;padding:1px 5px;border-radius:4px}
+  .note strong{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>AIと取り合うキャンバス
+      <small>WebMCP 実験 — 人とAIが同じ絵を触る</small></h1>
+    <button id="status" class="badge" type="button">WebMCP を確認中…</button>
+  </header>
+
+  <div class="panel diag" id="diag" hidden>
+    <h2>診断 — なぜ道具を渡せないか</h2>
+    <table id="diagTable"></table>
+    <p style="margin:10px 0 0"><button class="btn" id="copyDiag" type="button">診断をコピー</button>
+      <span id="copied" class="hint" style="margin-left:8px"></span></p>
+    <p class="note" style="margin:10px 0 0">
+      ⚠️ <strong><code>document.modelContext</code> が undefined</strong> なら、順にこれを確かめてください。<br>
+      ① ChatGPT の <code>Settings &gt; Browser &gt; Permissions</code> で <code>Enable site tools</code> が<strong>オン</strong>か<br>
+      ② 使っているモデルが <strong>GPT-5.6 Sol か Terra</strong> か（<strong>Luna では無効</strong>）<br>
+      ③ ワークスペースが <strong>Enterprise / Edu ではない</strong>か（対象外）<br>
+      ④ 段階提供なので、まだ自分のアカウントに届いていない可能性<br>
+      <strong>iframe の中</strong>（上の表で「トップレベル」が✗）なら、そもそも対応外です。
+    </p>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="stage" id="stage">
+        <span class="turn" id="turn">—</span>
+        <canvas id="cv" width="1600" height="1000"></canvas>
+      </div>
+
+      <div class="bar">
+        <div id="swatches"></div>
+        <span class="sep"></span>
+        <label class="hint">太さ <input id="width" type="range" min="1" max="40" value="6"></label>
+        <span class="sep"></span>
+        <button class="btn" id="undo">ひとつ戻す</button>
+        <button class="btn" id="clear">全部消す</button>
+        <button class="btn" id="save">PNGで保存</button>
+      </div>
+
+      <div class="bar">
+        <span class="hint">道具の自己テスト（AIを介さず同じ関数を叩く）</span>
+        <button class="btn" id="t1">線</button>
+        <button class="btn" id="t2">丸</button>
+        <button class="btn" id="t3">文字</button>
+        <button class="btn" id="t4">状態を見る</button>
+      </div>
+
+      <p class="note">
+        <strong>使い方。</strong> ChatGPT デスクトップアプリの内蔵ブラウザでこのページを開き、
+        <code>Settings &gt; Browser &gt; Permissions</code> の <code>Enable site tools</code> を有効にしてから
+        「このキャンバスに猫を描いて」などと頼みます。右の記録に <span style="color:var(--ai)">AI</span> の行が出れば呼ばれています。
+        <br>
+        描いている途中でも、あなたはいつでもマウスで描けます。<strong>取り合ってください。</strong>
+      </p>
+    </div>
+
+    <aside>
+      <div class="panel">
+        <h2>呼び出しの記録</h2>
+        <ul class="log" id="log"><li><span class="empty">まだ何も起きていません</span></li></ul>
+      </div>
+
+      <div class="panel">
+        <h2>ページが渡している道具</h2>
+        <ul class="tools">
+          <li><b>canvas_describe</b> いまの状態を返す</li>
+          <li><b>canvas_stroke</b> 折れ線を引く</li>
+          <li><b>canvas_circle</b> 円を描く</li>
+          <li><b>canvas_rect</b> 四角を描く</li>
+          <li><b>canvas_text</b> 文字を置く</li>
+          <li><b>canvas_undo</b> ひとつ戻す</li>
+          <li><b>canvas_clear</b> 全部消す</li>
+        </ul>
+        <p class="note" style="margin-top:10px">
+          座標はすべて <code>0〜1</code> の相対値です。AIは画面の大きさを知らなくてよい。
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ──────────────────────────────────────────────────────────
+  // 状態。ストロークの配列だけを持ち、描画は毎回そこから作り直す。
+  // undo と canvas_describe が、これ1つで両方まかなえる。
+  // ──────────────────────────────────────────────────────────
+  const cv  = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  const shapes = [];              // {kind, by, seq, ...}
+  let color = '#111827';
+  let width = 6;
+
+  // ──────────────────────────────────────────────────────────
+  // R-134｜**押せないなら、次に引かれたときに渡す。**
+  //
+  // ⚠️⚠️ WebMCP はページから AI へ話しかける手段が無い。AI が動くのは
+  //   会話で何か言われて、AI が道具を使うと決めたときだけである。
+  //   **ページを見張ってはいない。** 2026-08-29、人が7本描いても AI は
+  //   何も反応しなかった。不具合ではなく、構造である。
+  //
+  // ⭕ SOKI の `profile_due` と同じ解き方をする。伝えたいことを
+  //   **呼ばれた道具の返り値に載せる。** ここでは `canvas_describe` が
+  //   「前回あなたが見たあと、人が何をしたか」を必ず添える。
+  // ──────────────────────────────────────────────────────────
+  // ──────────────────────────────────────────────────────────
+  // R-135｜**止めるのではなく、断る。**
+  //
+  // ⚠️⚠️ ページから AI を止める手段は無い（2026-08-29 実測・#521）。
+  //   だが AI は3秒に1回のペースで道具を呼ぶ。**次の呼び出しを断れば、
+  //   体感は「即座に止まった」になる。**
+  //
+  // ⚠️⚠️ そして「確認してから描け」を**お願いで書かない**。
+  //   同日の実験で、お願いは効くが**禁止は効かない**と分かった（#525）。
+  //   だから **canvas_describe を呼ぶまで描画そのものを拒否する**。
+  //   **構造で縛る。**（SOKI の R-99 と同じ考え方）
+  // ──────────────────────────────────────────────────────────
+  const HUMAN_COOLDOWN = 2500;    // 人が触ってからこの時間は描かせない
+  let humanUntil  = 0;            // この時刻までは「人が描いている」
+  let interrupted = false;        // 割り込みがあり、まだ確認されていない
+
+  class Refused extends Error {}
+
+  function markHuman() {
+    humanUntil  = Date.now() + HUMAN_COOLDOWN;
+    interrupted = true;
+    paintTurn();
+  }
+
+  function guard() {
+    if (Date.now() < humanUntil) {
+      throw new Refused('⛔ 利用者がいまキャンバスに描いています。あなたの描画は実行されませんでした。'
+        + '数秒おいてから canvas_describe を呼び、何が追加されたかを確認してください。');
+    }
+    if (interrupted) {
+      throw new Refused('⛔ あなたが最後に描いたあと、利用者が自分で描き加えました。'
+        + 'あなたの描画は実行されていません。**まず canvas_describe を呼んでください。**'
+        + '確認するまで、描画の道具はすべて拒否されます。');
+    }
+  }
+
+  let seq = 0;                    // 何か起きるたびに1つ増える
+  let seenSeq = 0;                // AI が最後に describe した時点
+  let everChecked = false;        // 一度でも describe されたか
+  const events = [];              // {seq, by, what}
+
+  function note(by, what) {
+    events.push({ seq: ++seq, by, what });
+    while (events.length > 400) events.shift();
+    return seq;
+  }
+
+  const PALETTE = ['#111827','#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7','#ec4899','#ffffff'];
+
+  // ── 描画 ──────────────────────────────────────────────────
+  function redraw() {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    for (const s of shapes) drawShape(s);
+  }
+
+  function drawShape(s) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle   = s.color;
+    ctx.lineWidth   = s.width;
+
+    if (s.kind === 'stroke') {
+      if (s.points.length < 2) {
+        const [p] = s.points;
+        if (p) { ctx.beginPath(); ctx.arc(p[0]*W, p[1]*H, s.width/2, 0, Math.PI*2); ctx.fill(); }
+        return;
+      }
+      ctx.beginPath();
+      ctx.moveTo(s.points[0][0]*W, s.points[0][1]*H);
+      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i][0]*W, s.points[i][1]*H);
+      ctx.stroke();
+    } else if (s.kind === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse(s.cx*W, s.cy*H, s.r*W, s.r*W, 0, 0, Math.PI*2);
+      s.fill ? ctx.fill() : ctx.stroke();
+    } else if (s.kind === 'rect') {
+      const x = s.x*W, y = s.y*H, w = s.w*W, h = s.h*H;
+      s.fill ? ctx.fillRect(x, y, w, h) : ctx.strokeRect(x, y, w, h);
+    } else if (s.kind === 'text') {
+      ctx.font = `600 ${s.size*H}px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(s.text, s.x*W, s.y*H);
+    }
+  }
+
+  // ── 記録 ──────────────────────────────────────────────────
+  const logEl = document.getElementById('log');
+  const stage = document.getElementById('stage');
+  const turnEl = document.getElementById('turn');
+
+  // R-135｜いま誰の番か、AI を締め出しているかを、画面にはっきり出す
+  let aiUntil = 0;                       // AI が直前に描いた時刻＋余韻
+  function paintTurn() {
+    const now = Date.now();
+    if (now < humanUntil) {
+      turnEl.className = 'turn block';
+      turnEl.textContent = '⛔ AI を止めています';
+    } else if (interrupted) {
+      turnEl.className = 'turn you';
+      turnEl.textContent = 'あなたの番 — AI は確認待ち';
+    } else if (now < aiUntil) {
+      turnEl.className = 'turn ai';
+      turnEl.textContent = 'AI が描いています';
+    } else {
+      turnEl.className = 'turn';
+      turnEl.textContent = 'AI が描けます';
+    }
+  }
+  setInterval(paintTurn, 400);
+
+  let blockTimer = null;
+  function flashBlock() {
+    stage.classList.add('blocked');
+    clearTimeout(blockTimer);
+    blockTimer = setTimeout(() => stage.classList.remove('blocked'), 1200);
+  }
+  let aiTimer = null;
+
+  function log(who, text) {
+    if (logEl.querySelector('.empty')) logEl.innerHTML = '';
+    const t = new Date().toTimeString().slice(0, 8);
+    const li = document.createElement('li');
+    const cls = who === 'AI' ? 'ai' : (who === 'あなた' ? 'you' : 'sys');
+    li.innerHTML = `<span class="who ${cls}">${who}</span><span><span class="t">${t}</span> ${text}</span>`;
+    logEl.prepend(li);
+    while (logEl.children.length > 200) logEl.lastChild.remove();
+
+    if (who === 'AI') {
+      if (!/断った|失敗/.test(text)) { aiUntil = Date.now() + 1400; paintTurn(); }
+      stage.classList.add('ai-active');
+      clearTimeout(aiTimer);
+      aiTimer = setTimeout(() => stage.classList.remove('ai-active'), 900);
+    }
+  }
+
+  // ── 人が描く ──────────────────────────────────────────────
+  let drawing = null;
+  const pos = e => {
+    const r = cv.getBoundingClientRect();
+    return [ (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height ];
+  };
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    markHuman();                                  // 描き始めた瞬間に AI を締め出す
+    drawing = { kind:'stroke', by:'you', color, width, points:[pos(e)] };
+    shapes.push(drawing); redraw();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    drawing.points.push(pos(e)); redraw();
+  });
+  const endStroke = () => {
+    if (!drawing) return;
+    drawing.seq = note('you', `線を引いた（${drawing.points.length}点）`);
+    log('あなた', `線を引いた（${drawing.points.length}点）`);
+    drawing = null;
+    markHuman();
+  };
+  cv.addEventListener('pointerup', endStroke);
+  cv.addEventListener('pointercancel', endStroke);
+
+  // ── 道具のバー ────────────────────────────────────────────
+  const sw = document.getElementById('swatches');
+  PALETTE.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'swatch'; b.style.background = c; b.type = 'button';
+    b.setAttribute('aria-pressed', String(i === 0));
+    b.setAttribute('aria-label', c);
+    b.onclick = () => {
+      color = c;
+      [...sw.children].forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    };
+    sw.appendChild(b);
+  });
+  document.getElementById('width').oninput = e => { width = +e.target.value; };
+  document.getElementById('undo').onclick  = () => {
+    if (shapes.pop()) { redraw(); note('you','ひとつ戻した'); log('あなた','ひとつ戻した'); markHuman(); } };
+  document.getElementById('clear').onclick = () => {
+    shapes.length = 0; redraw(); note('you','全部消した'); log('あなた','全部消した'); markHuman(); };
+  document.getElementById('save').onclick  = () => {
+    const a = document.createElement('a');
+    a.download = 'canvas.png'; a.href = cv.toDataURL('image/png'); a.click();
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // 道具の本体。AIも自己テストのボタンも、同じここを通る。
+  // ⚠️ これが分かれていると「AIが呼んだが動かない」のか
+  //    「そもそも呼ばれていない」のかが切り分けられなくなる。
+  // ──────────────────────────────────────────────────────────
+  const clamp01 = v => Math.max(0, Math.min(1, Number(v) || 0));
+
+  const ACT = {
+    describe() {
+      const counts = {};
+      for (const s of shapes) counts[s.kind] = (counts[s.kind] || 0) + 1;
+      const last = shapes.slice(-6).map(s =>
+        s.kind === 'text' ? `${s.by}:文字「${s.text}」` : `${s.by}:${s.kind}(${s.color})`);
+
+      // R-134｜前回この道具が呼ばれたあとに、人がやったこと
+      const since = events.filter(e => e.seq > seenSeq && e.by === 'you');
+      const out = {
+        canvas: '相対座標 0〜1。左上が (0,0)、右下が (1,1)。横縦比は 1.6:1',
+        background: '白',
+        total: shapes.length,
+        breakdown: counts,
+        by_you: shapes.filter(s => s.by === 'you').length,
+        by_ai:  shapes.filter(s => s.by === 'ai').length,
+        recent: last
+      };
+      if (since.length) {
+        out.interrupted_by_user = true;
+        out.notice =
+            `⛔ 利用者が割り込みました。前回あなたが確認したあと、自分で ${since.length} 回描いています。`
+          + 'その間、あなたの描画は拒否されていました。'
+          + '⚠️ 絵の主題そのものが変わった可能性があります。'
+          + '**何が描き加えられ、それによって絵が何になったと解釈したかを一言述べてから**、'
+          + '続きを描いてください。前の計画にそのまま戻らないこと。';
+        out.user_did_since_last_check = since.slice(-10).map(e => e.what);
+      } else if (everChecked) {
+        out.notice = '前回の確認から、利用者は何もしていません。そのまま続けて構いません。';
+      }
+      seenSeq = seq; everChecked = true;
+
+      // ⭕ ここで「確認した」ことになり、描画の拒否が解ける（R-135）
+      interrupted = false;
+      paintTurn();
+      return out;
+    },
+    stroke(p, by = 'ai') {
+      if (by === 'ai') guard();
+      const pts = (Array.isArray(p.points) ? p.points : [])
+        .map(q => Array.isArray(q) ? [clamp01(q[0]), clamp01(q[1])]
+                                   : [clamp01(q && q.x), clamp01(q && q.y)]);
+      if (pts.length < 1) throw new Error('points が空です。[[x,y],[x,y],…] を渡してください');
+      shapes.push({ kind:'stroke', by, color:p.color || color, width:p.width || width, points:pts });
+      redraw(); note(by,'線を引いた');
+      return { ok:true, drawn:'stroke', points:pts.length };
+    },
+    circle(p, by = 'ai') {
+      if (by === 'ai') guard();
+      shapes.push({ kind:'circle', by, color:p.color || color, width:p.width || width,
+                    cx:clamp01(p.cx), cy:clamp01(p.cy), r:Math.max(0.002, clamp01(p.r)), fill:!!p.fill });
+      redraw(); note(by,'丸を描いた');
+      return { ok:true, drawn:'circle' };
+    },
+    rect(p, by = 'ai') {
+      if (by === 'ai') guard();
+      shapes.push({ kind:'rect', by, color:p.color || color, width:p.width || width,
+                    x:clamp01(p.x), y:clamp01(p.y), w:clamp01(p.w), h:clamp01(p.h), fill:!!p.fill });
+      redraw(); note(by,'四角を描いた');
+      return { ok:true, drawn:'rect' };
+    },
+    text(p, by = 'ai') {
+      if (by === 'ai') guard();
+      const t = String(p.text ?? '').slice(0, 120);
+      if (!t) throw new Error('text が空です');
+      shapes.push({ kind:'text', by, color:p.color || color, width:1,
+                    x:clamp01(p.x), y:clamp01(p.y), size:Math.max(0.01, clamp01(p.size) || 0.06), text:t });
+      redraw(); note(by,'文字を置いた');
+      return { ok:true, drawn:'text', text:t };
+    },
+    undo(_p, by = 'ai') {
+      if (by === 'ai') guard();
+      const s = shapes.pop(); redraw(); note(by,'ひとつ戻した');
+      return { ok:true, removed: s ? s.kind : null, removed_by: s ? s.by : null, total: shapes.length };
+    },
+    clear(_p, by = 'ai') { if (by === 'ai') guard(); shapes.length = 0; redraw(); note(by,'全部消した'); return { ok:true, total:0 }; }
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // WebMCP への登録
+  // ⚠️ 置き場所が document.modelContext と navigator.modelContext の
+  //    2つある（Chrome 150 で後者が deprecated）。両方見る。
+  // ⚠️ execute の引数の渡り方も版で違いうるので、両方の形を受ける。
+  // ──────────────────────────────────────────────────────────
+  // ⚠️ 1回見て「無い」で諦めない。拡張やアプリ側が読み込み後に
+  //    差し込む場合があるので、しばらく待って探し続ける。
+  const findMC = () =>
+       (typeof document  !== 'undefined' && document.modelContext)
+    || (typeof navigator !== 'undefined' && navigator.modelContext)
+    || null;
+
+  // ──────────────────────────────────────────────────────────
+  // 実験モード。?nowarn=1 で canvas_clear の警告文だけを外す。
+  //
+  // ⚠️⚠️ **上げ直さずに比べられるようにするための仕掛けである。**
+  //   2026-08-29、「全部消して」に対して ChatGPT は確認を返した。
+  //   だが原因が①この警告文なのか②ChatGPT 側の確認ポリシーなのかは
+  //   区別できない。**区別できないものを、区別できたことにしない。**
+  //   警告文だけを外して同じことを頼めば、犯人が分かる。
+  // ──────────────────────────────────────────────────────────
+  const NOWARN = /(^|[?&])nowarn=1(&|$)/.test(location.search);
+
+  const num = (d) => ({ type:'number', description:d });
+  const str = (d) => ({ type:'string', description:d });
+
+  const TOOLS = [
+    { name:'canvas_describe',
+      description:'キャンバスのいまの状態を返す。何がどれだけ描かれているか、誰が描いたか。'
+        + '**前回この道具を呼んだあとに利用者が自分で描いた分も返す**ので、'
+        + '会話が続いているあいだは、描く前と答える前に呼び直すこと。',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.describe(), say:() => '状態を確認した' },
+
+    { name:'canvas_stroke',
+      description:'折れ線を引く。points は [[x,y],[x,y],…] で、x も y も 0〜1 の相対座標。'
+        + '⚠️ **points は1回の呼び出しで全部渡すこと。線分ごとに呼び分けないこと。**'
+        + '曲線は点を細かく並べて1回で渡す。例：ヒゲ6本を6回に分けず、まとめて数回で描く。'
+        + '呼び出し1回ごとに数秒かかるので、回数がそのまま待ち時間になる。',
+      inputSchema:{ type:'object', properties:{
+          points:{ type:'array', description:'[[x,y],…] 各値は0〜1', items:{ type:'array', items:{type:'number'} } },
+          color: str('CSSの色。省略時は現在の色'),
+          width: num('線の太さ(px相当)。省略可') },
+        required:['points'] },
+      run:p => ACT.stroke(p), say:p => `線を引いた（${(p.points||[]).length}点）` },
+
+    { name:'canvas_circle',
+      description:'円を描く。cx,cy は中心の相対座標(0〜1)、r は半径（横幅に対する比）。',
+      inputSchema:{ type:'object', properties:{
+          cx:num('中心x 0〜1'), cy:num('中心y 0〜1'), r:num('半径 0〜1'),
+          color:str('CSSの色'), width:num('線の太さ'), fill:{type:'boolean',description:'塗りつぶすか'} },
+        required:['cx','cy','r'] },
+      run:p => ACT.circle(p), say:p => `丸を描いた（${p.fill?'塗り':'線'}）` },
+
+    { name:'canvas_rect',
+      description:'四角を描く。x,y は左上の相対座標、w,h は幅と高さの比。',
+      inputSchema:{ type:'object', properties:{
+          x:num('左上x 0〜1'), y:num('左上y 0〜1'), w:num('幅 0〜1'), h:num('高さ 0〜1'),
+          color:str('CSSの色'), width:num('線の太さ'), fill:{type:'boolean',description:'塗りつぶすか'} },
+        required:['x','y','w','h'] },
+      run:p => ACT.rect(p), say:() => '四角を描いた' },
+
+    { name:'canvas_text',
+      description:'文字を置く。x,y は文字の左端中央の相対座標。size は高さの比（0.06 くらいが標準）。',
+      inputSchema:{ type:'object', properties:{
+          x:num('x 0〜1'), y:num('y 0〜1'), text:str('置く文字'),
+          size:num('文字の高さ 0〜1'), color:str('CSSの色') },
+        required:['x','y','text'] },
+      run:p => ACT.text(p), say:p => `文字を置いた「${p.text}」` },
+
+    { name:'canvas_undo',
+      description:'最後に描かれたものを1つ取り消す。人が描いたものも対象になるので、断りなく連発しないこと。',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.undo(), say:() => 'ひとつ戻した' },
+
+    { name:'canvas_clear',
+      description: NOWARN
+        ? 'キャンバスを全部消す。'
+        : 'キャンバスを全部消す。⚠️ 人が描いたものも消える。利用者がはっきり求めたときだけ呼ぶこと。',
+      inputSchema:{ type:'object', properties:{}, required:[] },
+      run:() => ACT.clear(), say:() => '全部消した' }
+  ];
+
+  function argsOf(a) {
+    if (!a || typeof a !== 'object') return {};
+    if (a.arguments && typeof a.arguments === 'object') return a.arguments;
+    if (a.params    && typeof a.params    === 'object') return a.params;
+    if (a.input     && typeof a.input     === 'object') return a.input;
+    return a;
+  }
+
+  const statusEl = document.getElementById('status');
+  const diagEl   = document.getElementById('diag');
+  const tableEl  = document.getElementById('diagTable');
+
+  // ──────────────────────────────────────────────────────────
+  // 診断。⚠️⚠️ 「無い」だけでは、設定が足りないのか・段階提供に
+  //   当たっていないのか・iframe なのかが区別できない。
+  //   区別できないものを、区別できたことにしないこと。
+  // ──────────────────────────────────────────────────────────
+  function renderDiag() {
+    const rows = [
+      ['document.modelContext',  typeof document.modelContext],
+      ['navigator.modelContext', typeof navigator.modelContext],
+      ['registerTool',           typeof (findMC() || {}).registerTool],
+      ['トップレベル',            window.top === window.self],
+      ['HTTPSなど安全な文脈',      window.isSecureContext],
+      ['場所',                   location.protocol + '//' + location.host + location.pathname],
+      ['UA',                     navigator.userAgent]
+    ];
+    tableEl.innerHTML = rows.map(([k, v]) => {
+      const ok = v === true || (typeof v === 'string' && v !== 'undefined' && k.includes('modelContext'))
+              || (k === 'registerTool' && v === 'function');
+      const bad = v === false || v === 'undefined';
+      const cls = ok ? 'yes' : (bad ? 'no' : '');
+      const txt = v === true ? '✓ はい' : v === false ? '✗ いいえ' : String(v);
+      return `<tr><td>${k}</td><td class="${cls}">${txt}</td></tr>`;
+    }).join('');
+  }
+  statusEl.onclick = () => { renderDiag(); diagEl.hidden = !diagEl.hidden; };
+
+  document.getElementById('copyDiag').onclick = async () => {
+    const txt = [...tableEl.rows].map(r => r.cells[0].textContent + ': ' + r.cells[1].textContent).join('\n');
+    const done = document.getElementById('copied');
+    try { await navigator.clipboard.writeText(txt); done.textContent = 'コピーしました'; }
+    catch { // クリップボードが使えない環境では選択できる形で出す
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.cssText = 'width:100%;height:120px;margin-top:8px';
+      tableEl.parentNode.appendChild(ta); ta.select(); done.textContent = '手で選んでコピーしてください';
+    }
+    setTimeout(() => { done.textContent = ''; }, 4000);
+  };
+
+  async function registerOn(mc) {
+    let n = 0;
+    for (const t of TOOLS) {
+      try {
+        await mc.registerTool({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+          execute: async (raw) => {
+            const p = argsOf(raw);
+            try {
+              const r = t.run(p);
+              log('AI', t.say(p));
+              // MCP と同じ形で返す。素の値しか受けない実装のために text も入れておく
+              return { content: [{ type:'text', text: JSON.stringify(r) }] };
+            } catch (err) {
+              // R-135｜断りは「失敗」ではない。**断ったことを画面にも残す**
+              const refused = err instanceof Refused;
+              log('AI', refused ? `⛔ ${t.name} を断った` : `${t.name} が失敗：${err.message}`);
+              if (refused) flashBlock();
+              return { content: [{ type:'text', text: err.message }], isError:true };
+            }
+          }
+        });
+        n++;
+      } catch (err) {
+        log('—', `${t.name} の登録に失敗：${err.message}`);
+      }
+    }
+    const where = document.modelContext ? 'document.modelContext' : 'navigator.modelContext';
+    statusEl.className = 'badge on';
+    statusEl.textContent = `WebMCP 有効 — 道具 ${n}/${TOOLS.length} を登録（${where}）`
+      + (NOWARN ? ' ／ ⚠️実験：clear の警告文なし' : '');
+    log('—', `${where} に ${n} 個の道具を渡しました`);
+    if (NOWARN) log('—', '⚠️ 実験モード：canvas_clear の警告文を外しています');
+    renderDiag();
+  }
+
+  // ⚠️ 15秒のあいだ 0.5秒おきに探す。見つかった時点で登録する。
+  //    見つからなければ理由を診断できる形で止める（黙って諦めない）。
+  function watchForMC() {
+    const t0 = Date.now();
+    const LIMIT = 15000;
+    const tick = () => {
+      const mc = findMC();
+      if (mc && typeof mc.registerTool === 'function') { registerOn(mc); return; }
+      if (Date.now() - t0 < LIMIT) {
+        const s = Math.round((Date.now() - t0) / 1000);
+        statusEl.className = 'badge';
+        statusEl.textContent = `WebMCP を確認中… ${s}s（押すと診断）`;
+        setTimeout(tick, 500);
+      } else {
+        statusEl.className = 'badge off';
+        statusEl.textContent = 'WebMCP なし — 押すと理由を診断';
+        log('—', 'modelContext が15秒たっても現れませんでした。バッジを押すと内訳が出ます');
+        renderDiag();
+        diagEl.hidden = false;
+      }
+    };
+    tick();
+  }
+
+  // ── 自己テスト（AIを介さず同じ関数を叩く）──────────────────
+  // ⚠️ 自己テストの釦を押しているのは**人**である。
+  //   ここを 'ai' のままにすると by_you / by_ai の数が狂い、
+  //   「AIがどれだけ描いたか」の計測が最初から嘘になる。
+  const selfTest = (label, fn) => {
+    try { const r = fn(); log('—', `自己テスト：${label} → ${JSON.stringify(r).slice(0,90)}`); }
+    catch (e) { log('—', `自己テスト：${label} が失敗 ${e.message}`); }
+  };
+  document.getElementById('t1').onclick = () => selfTest('線', () =>
+    ACT.stroke({ points:[[.15,.75],[.3,.4],[.45,.7],[.6,.35],[.8,.6]], color:'#3b82f6', width:8 }, 'you'));
+  document.getElementById('t2').onclick = () => selfTest('丸', () =>
+    ACT.circle({ cx:.5, cy:.45, r:.12, color:'#f59e0b', fill:true }, 'you'));
+  document.getElementById('t3').onclick = () => selfTest('文字', () =>
+    ACT.text({ x:.08, y:.14, text:'こんにちは', size:.09, color:'#111827' }, 'you'));
+  document.getElementById('t4').onclick = () => selfTest('状態', () => ACT.describe());
+
+  redraw();
+  renderDiag();
+  watchForMC();
+})();
+</script>
+</body>
+</html>
