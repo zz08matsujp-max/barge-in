@@ -363,8 +363,8 @@ works. Rule 4 becomes *a field the human has touched is never written again*.
 
 The first of those already runs, on a second page in this repo:
 [`examples/doc.html`](examples/doc.html) — a document a person and an agent write at the same
-time, with five tools (`doc_read`, `doc_replan`, `doc_rewrite`, `doc_insert`, `doc_delete`)
-and the same `barge-in.js` behind them. **Rule 4 changes shape there**: on the canvas it means
+time, with six tools (`doc_read`, `doc_replan`, `doc_batch`, `doc_rewrite`, `doc_insert`,
+`doc_delete`) and the same `barge-in.js` behind them. **Rule 4 changes shape there**: on the canvas it means
 the agent's paint goes underneath; in a document it means a paragraph you have typed in is
 *yours*, and the agent can never rewrite or delete it —
 
@@ -394,6 +394,16 @@ It did not merely leave the sentence alone. It **restructured the document aroun
 one paragraph it was forbidden to touch became the thing the other two were rewritten to
 support. That is the difference between a lock and a collaboration, and it came out of the
 same `barge-in.js` with none of the canvas's code.
+
+Rule 3 transferred too, and it had to be learned twice. The first version of this page applied
+each edit instantly, and its first tester reported the same sentence the canvas had produced a
+day earlier: *there was no time to barge in.* `doc_batch` now stages edits through
+`bi.stage()` exactly as the canvas does — one at a time over a few seconds, and the remainder
+dropped the moment a key is pressed:
+
+```
+⛔ Batch cut short — 2 of 3 edits dropped
+```
 
 The rest (a spreadsheet, a slide deck, a whiteboard, a room layout, a CAD model) is the same
 four rules with different nouns again.

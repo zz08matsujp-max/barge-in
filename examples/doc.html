@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Barge In — a document a human and an AI write together</title>
+<title>Barge In — write with AI without losing your words</title>
 <style>
   :root{
     --bg:#12141a; --panel:#1a1d26; --line:#2a2f3d; --ink:#e8eaf0; --dim:#8b93a7;
@@ -22,6 +22,11 @@
     border:1px solid var(--line);color:var(--dim);white-space:nowrap}
   .badge.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
   .badge.off{color:var(--ng);border-color:color-mix(in srgb,var(--ng) 45%,transparent)}
+  .modes{display:inline-flex;gap:2px;margin-left:12px;padding:2px;border:1px solid var(--line);border-radius:999px;vertical-align:2px}
+  .mode{font-size:12px;font-weight:600;padding:3px 13px;border-radius:999px;color:var(--dim);text-decoration:none;white-space:nowrap}
+  .mode:hover{color:var(--ink)}
+  .mode.on{background:var(--accent);color:#fff}
+  .lede{display:block;font-size:15px;font-weight:700;margin-top:8px;letter-spacing:.01em}
   .grid{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
   @media (max-width:880px){.grid{grid-template-columns:1fr}}
 
@@ -34,7 +39,13 @@
   .paper h2{font-size:19px;margin:0 0 16px}
   .para{position:relative;padding:6px 10px 6px 14px;margin:0 0 10px;border-left:3px solid transparent;
     border-radius:0 6px 6px 0;outline:none;white-space:pre-wrap}
-  .para:focus{background:#f4f6fb}
+  .para{cursor:text;transition:background .15s,border-color .15s}
+  .para:hover{background:#f6f8fe;border-left-color:#c6d4f2}
+  .para:hover::before{content:"Click and type to protect this paragraph";position:absolute;
+    left:14px;top:-9px;font-family:var(--mono);font-size:10px;color:#7d8aa6;background:#fff;padding:0 6px}
+  .para.mine:hover::before{content:none}
+  .para.suggest{background:#fff8ec;border-left-color:#f0c98a}
+  .para:focus{background:#f4f6fb;border-left-color:#c6d4f2}
   .para.mine{border-left-color:var(--accent);background:#eef3ff}
   .para.mine::after{content:"yours — the AI cannot rewrite this";position:absolute;right:8px;top:-9px;
     font-family:var(--mono);font-size:10px;color:var(--accent);background:#fff;padding:0 6px}
@@ -54,13 +65,17 @@
   .note{font-size:12.5px;color:var(--dim);line-height:1.7;margin-top:14px}
   .note code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:#000a;padding:1px 5px;border-radius:4px}
   .note strong{color:var(--ink)}
+  .steps ol{margin:8px 0 0;padding-left:1.3em}
+  .steps li{margin:4px 0}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>A document a human and an AI write together
-      <small>The same four rules as the canvas — <code style="font-family:var(--mono)">barge-in.js</code>, different nouns</small></h1>
+    <h1>Barge In
+      <nav class="modes"><a class="mode" href="../index.html">Draw</a><span class="mode on">Write</span></nav>
+      <span class="lede">Write with AI — without losing your words</span>
+      <small>Edit any paragraph while the AI is writing. Anything you touch becomes protected.</small></h1>
     <button id="status" class="badge" type="button">Checking for WebMCP…</button>
   </header>
 
@@ -71,12 +86,14 @@
         <h2 id="title">Untitled draft</h2>
         <div id="doc"></div>
       </div>
-      <p class="note">
-        Ask the agent to draft or tighten this document. <strong>Then start typing in a paragraph while it works.</strong>
-        Its next write is refused; it has to read the document again and say what your edit changed
-        before it may continue — and <strong>the paragraph you touched becomes yours. It can never rewrite
-        or delete it.</strong> It has to write around you.
-      </p>
+      <div class="note steps">
+        <strong>How to try it</strong>
+        <ol>
+          <li>Ask the AI to tighten this draft.</li>
+          <li><strong>Start typing in any paragraph while it works.</strong></li>
+          <li>Your paragraph becomes protected. The AI must reread, and write around it.</li>
+        </ol>
+      </div>
     </div>
 
     <aside>
@@ -89,14 +106,19 @@
         <ul class="tools">
           <li><b>doc_read</b> the document, and what you changed</li>
           <li><b>doc_replan</b> declare what your edit changed</li>
+          <li><b>doc_batch</b> several edits in one call</li>
           <li><b>doc_rewrite</b> replace one paragraph</li>
           <li><b>doc_insert</b> add a paragraph</li>
           <li><b>doc_delete</b> remove a paragraph</li>
         </ul>
         <p class="note" style="margin-top:10px">
-          <strong>Rule 4, in a document:</strong> a paragraph you have typed in is yours.
-          On the canvas it meant the agent's paint goes underneath. Here it means the agent
-          cannot rewrite or delete you.
+          <strong>Human ownership rule.</strong> Any paragraph you edit becomes protected.
+          The AI must preserve it and adapt the rest of the document around it.
+        </p>
+        <p class="note" style="margin-top:8px">
+          The same human-first rules as the drawing canvas, now applied to writing — the
+          mechanism is one shared file, <code>barge-in.js</code>.
+          <a href="../index.html" style="color:var(--accent)">Try another mode: Draw together →</a>
         </p>
       </div>
     </aside>
@@ -109,11 +131,14 @@
   'use strict';
 
   // ── the document ──────────────────────────────────────────
+  // Paragraph 2 carries a gentle highlight until anything happens, so a first-time
+  // visitor can see where to put the cursor without having to read anything first.
   let paras = [
     { text: 'WebMCP lets a page hand tools to an agent. This draft is here so an agent can work on it while you do.', by: 'ai' },
-    { text: 'Ask the agent to tighten this paragraph, and start typing in it before it finishes.', by: 'ai' },
+    { text: 'Ask the agent to tighten this paragraph, and start typing in it before it finishes.', by: 'ai', suggest: true },
     { text: 'Whatever you touch becomes yours.', by: 'ai' }
   ];
+  const clearSuggest = () => paras.forEach(x => { delete x.suggest; });
   let title = 'Untitled draft';
 
   const docEl = document.getElementById('doc');
@@ -167,12 +192,18 @@
       d.dataset.i = String(i);
       if (document.activeElement !== d && d.textContent !== paras[i].text) d.textContent = paras[i].text;
       d.classList.toggle('mine', paras[i].by === 'you');
+      d.classList.toggle('suggest', !!paras[i].suggest);
     });
     document.getElementById('title').textContent = title;
   }
 
   function paintTurn() {
     const st = bi.state;
+    if (st.pending) {
+      turnEl.className = 'turn ai';
+      turnEl.textContent = `AI is writing — ${st.batch.applied} of ${st.batch.accepted}`;
+      return;
+    }
     const m = {
       'human-acting': ['block', '⛔ AI is blocked'],
       'must-look':    ['you',   'You took the keyboard — AI is reviewing'],
@@ -208,10 +239,15 @@
     const d = e.target.closest('.para'); if (!d) return;
     const i = +d.dataset.i;
     paras[i].text = d.textContent;
+    clearSuggest(); d.classList.remove('suggest');
     if (paras[i].by !== 'you') { paras[i].by = 'you'; d.classList.add('mine'); }
     bi.note('you', `edited paragraph ${i + 1}`);
-    bi.humanActed();
+    const dropped = bi.humanActed();
     log('You', `Edited paragraph ${i + 1}`);
+    if (dropped) {
+      const accepted = (bi.state.batch || {}).accepted || dropped;
+      log('AI', `⛔ Batch cut short — ${dropped} of ${accepted} edits dropped`);
+    }
   });
 
   // ── the tools ─────────────────────────────────────────────
@@ -244,6 +280,7 @@
       const text = clean(p.text);
       if (!text) throw new Error('text is empty');
       paras[i] = { text, by: 'ai' };
+      clearSuggest();
       bi.note('ai', `rewrote paragraph ${i + 1}`);
       render(); flash(i); log('AI', `Rewrote paragraph ${i + 1}`);
       return { ok: true, n: i + 1, total: paras.length };
@@ -257,6 +294,37 @@
       bi.note('ai', `inserted a paragraph at ${at + 1}`);
       render(); flash(at); log('AI', `Inserted paragraph ${at + 1}`);
       return { ok: true, n: at + 1, total: paras.length };
+    },
+    // The canvas learned this the hard way and this page did not inherit it:
+    // a batch that lands instantly leaves the person no window to barge in, and
+    // the window is the whole point. So edits are validated together, then
+    // applied one at a time over a few seconds — and dropped if the person types.
+    batch(p) {
+      bi.guard();
+      const list = Array.isArray(p.edits) ? p.edits : [];
+      if (!list.length) throw new Error('edits is empty. Pass [{"op":"rewrite","n":1,"text":"..."}, ...]');
+      if (list.length > 30) throw new Error(`too many edits in one call (${list.length}); the limit is 30`);
+      list.forEach((e, k) => {
+        const op = String((e && e.op) || '').toLowerCase();
+        if (op !== 'rewrite' && op !== 'insert') {
+          throw new Error(`unknown op "${op}" at index ${k}; use "rewrite" or "insert" `
+                        + '(deleting is not available in a batch — call doc_delete on its own)');
+        }
+        if (!clean(e.text)) throw new Error(`edit ${k + 1} has no text`);
+        if (op === 'rewrite') {
+          const i = idx(e.n, paras.length);
+          if (paras[i].by === 'you') throw new Error(`edit ${k + 1}: ${OWNED}`);
+        }
+      });
+      const ms = Math.max(900, Math.min(5000, list.length * 700));
+      bi.stage(list, (e) => {
+        if (String(e.op).toLowerCase() === 'rewrite') ACT.rewrite(e); else ACT.insert(e);
+      }, { ms });
+      return { ok: true, accepted: list.length, applying_over_seconds: +(ms / 1000).toFixed(1),
+        note: 'Accepted. These are applied one at a time over the next '
+            + `${(ms / 1000).toFixed(1)} seconds. ⚠️ If the user types during that, the REST OF `
+            + 'THIS BATCH IS DROPPED and never happens. Edits run in the order given, and an '
+            + 'insert shifts the numbers of every paragraph after it.' };
     },
     remove(p) {
       bi.guard();
@@ -296,14 +364,26 @@
         required: ['observed', 'new_plan', 'abandoning'] },
       run: (p) => ACT.replan(p), say: () => null },
 
+    { name: 'doc_batch',
+      description: 'Apply several edits in ONE call. edits is an array of '
+        + '{"op":"rewrite","n":N,"text":"..."} or {"op":"insert","after":N,"text":"..."}. '
+        + '⚠️ **This is the normal way to edit** — every call costs the user seconds of waiting. '
+        + 'They are applied one at a time over a few seconds, and if the user types meanwhile the '
+        + 'rest is dropped. A paragraph the user owns cannot appear as a rewrite target.',
+      inputSchema: { type: 'object', properties: {
+          edits: { type: 'array', description: 'Up to 30 edits, applied in order', items: { type: 'object' } } },
+        required: ['edits'] },
+      run: (p) => ACT.batch(p), say: (p) => `Applying ${(p.edits || []).length} edits one at a time` },
+
     { name: 'doc_rewrite',
-      description: 'Replace one paragraph. n is its number, starting at 1. '
+      description: 'Replace ONE paragraph. n is its number, starting at 1. '
+        + '⚠️ Editing more than one? Use doc_batch and send them together. '
         + '⚠️ **A paragraph the user has typed in belongs to them and can never be rewritten.** '
         + 'Use doc_insert to write around it instead.',
       inputSchema: { type: 'object', properties: {
           n: num('paragraph number, from 1'), text: str('the replacement text') },
         required: ['n', 'text'] },
-      run: (p) => ACT.rewrite(p), say: (p) => `Rewrote paragraph ${p.n}` },
+      run: (p) => ACT.rewrite(p), say: () => null },      // ACT logs it once, itself
 
     { name: 'doc_insert',
       description: 'Add a paragraph. after is the number to place it after; omit it to append at the end. '
@@ -311,12 +391,12 @@
       inputSchema: { type: 'object', properties: {
           after: num('place it after this paragraph number; omit to append'), text: str('the new text') },
         required: ['text'] },
-      run: (p) => ACT.insert(p), say: () => 'Inserted a paragraph' },
+      run: (p) => ACT.insert(p), say: () => null },
 
     { name: 'doc_delete',
       description: 'Remove one paragraph. ⚠️ A paragraph the user has typed in can never be deleted.',
       inputSchema: { type: 'object', properties: { n: num('paragraph number, from 1') }, required: ['n'] },
-      run: (p) => ACT.remove(p), say: (p) => `Deleted paragraph ${p.n}` }
+      run: (p) => ACT.remove(p), say: () => null }
   ];
 
   // ── registration (same shape as the canvas) ───────────────
