@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Barge In — a document a human and an AI write together</title>
+<style>
+  :root{
+    --bg:#12141a; --panel:#1a1d26; --line:#2a2f3d; --ink:#e8eaf0; --dim:#8b93a7;
+    --accent:#5b8cff; --ai:#ff8a5b; --ok:#3ecf8e; --ng:#ff5d5d;
+    --font:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.6}
+  .wrap{max-width:1120px;margin:0 auto;padding:18px 16px 40px}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+  h1{font-size:17px;margin:0}
+  h1 small{display:block;font-size:12px;font-weight:400;color:var(--dim)}
+  .badge{font-family:var(--mono);font-size:11.5px;padding:5px 10px;border-radius:999px;
+    border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .badge.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+  .badge.off{color:var(--ng);border-color:color-mix(in srgb,var(--ng) 45%,transparent)}
+  .grid{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
+  @media (max-width:880px){.grid{grid-template-columns:1fr}}
+
+  .paper{position:relative;background:#fff;color:#1b1f2a;border-radius:12px;border:1px solid var(--line);padding:26px 28px 30px}
+  .turn{position:absolute;top:10px;right:10px;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;
+    background:#0b0d12e6;color:var(--ink);border:1px solid var(--line)}
+  .turn.ai{color:#231005;background:var(--ai);border-color:var(--ai)}
+  .turn.you{color:#fff;background:var(--accent);border-color:var(--accent)}
+  .turn.block{color:#fff;background:var(--ng);border-color:var(--ng)}
+  .paper h2{font-size:19px;margin:0 0 16px}
+  .para{position:relative;padding:6px 10px 6px 14px;margin:0 0 10px;border-left:3px solid transparent;
+    border-radius:0 6px 6px 0;outline:none;white-space:pre-wrap}
+  .para:focus{background:#f4f6fb}
+  .para.mine{border-left-color:var(--accent);background:#eef3ff}
+  .para.mine::after{content:"yours — the AI cannot rewrite this";position:absolute;right:8px;top:-9px;
+    font-family:var(--mono);font-size:10px;color:var(--accent);background:#fff;padding:0 6px}
+  .para.flash{animation:flash .9s ease-out}
+  @keyframes flash{from{background:#ffe9c9}to{background:transparent}}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .panel+.panel{margin-top:14px}
+  .panel h3{font-size:12px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+  .log{font-family:var(--mono);font-size:11.5px;max-height:320px;overflow:auto;margin:0;padding:0;list-style:none}
+  .log li{padding:6px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:42px 1fr;gap:8px}
+  .log li:last-child{border-bottom:0}
+  .who{font-weight:700}.who.ai{color:var(--ai)}.who.you{color:var(--accent)}.who.sys{color:var(--dim)}
+  .t{color:var(--dim)}
+  .tools{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin:0;padding-left:1.1em}
+  .tools b{color:var(--ink);font-weight:600}
+  .note{font-size:12.5px;color:var(--dim);line-height:1.7;margin-top:14px}
+  .note code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:#000a;padding:1px 5px;border-radius:4px}
+  .note strong{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>A document a human and an AI write together
+      <small>The same four rules as the canvas — <code style="font-family:var(--mono)">barge-in.js</code>, different nouns</small></h1>
+    <button id="status" class="badge" type="button">Checking for WebMCP…</button>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="paper">
+        <span class="turn" id="turn">—</span>
+        <h2 id="title">Untitled draft</h2>
+        <div id="doc"></div>
+      </div>
+      <p class="note">
+        Ask the agent to draft or tighten this document. <strong>Then start typing in a paragraph while it works.</strong>
+        Its next write is refused; it has to read the document again and say what your edit changed
+        before it may continue — and <strong>the paragraph you touched becomes yours. It can never rewrite
+        or delete it.</strong> It has to write around you.
+      </p>
+    </div>
+
+    <aside>
+      <div class="panel">
+        <h3>Call log</h3>
+        <ul class="log" id="log"><li><span class="who sys">—</span><span>Nothing has happened yet</span></li></ul>
+      </div>
+      <div class="panel">
+        <h3>Tools this page exposes</h3>
+        <ul class="tools">
+          <li><b>doc_read</b> the document, and what you changed</li>
+          <li><b>doc_replan</b> declare what your edit changed</li>
+          <li><b>doc_rewrite</b> replace one paragraph</li>
+          <li><b>doc_insert</b> add a paragraph</li>
+          <li><b>doc_delete</b> remove a paragraph</li>
+        </ul>
+        <p class="note" style="margin-top:10px">
+          <strong>Rule 4, in a document:</strong> a paragraph you have typed in is yours.
+          On the canvas it meant the agent's paint goes underneath. Here it means the agent
+          cannot rewrite or delete you.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../barge-in.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ── the document ──────────────────────────────────────────
+  let paras = [
+    { text: 'WebMCP lets a page hand tools to an agent. This draft is here so an agent can work on it while you do.', by: 'ai' },
+    { text: 'Ask the agent to tighten this paragraph, and start typing in it before it finishes.', by: 'ai' },
+    { text: 'Whatever you touch becomes yours.', by: 'ai' }
+  ];
+  let title = 'Untitled draft';
+
+  const docEl = document.getElementById('doc');
+  const turnEl = document.getElementById('turn');
+  const logEl = document.getElementById('log');
+  const statusEl = document.getElementById('status');
+
+  // ── the mechanism, entirely from barge-in.js ──────────────
+  const bi = BargeIn.create({
+    describeTool: 'doc_read',
+    replanTool: 'doc_replan',
+    onChange: () => paintTurn(),
+    messages: {
+      busy: '⛔ The user is typing right now. Your edit was NOT applied. '
+          + 'Wait a few seconds, then call doc_read to see what they wrote.',
+      unseen: '⛔ Since your last edit, the user typed something themselves. '
+            + 'Your edit was NOT applied. **Call doc_read first.** '
+            + 'Every writing tool stays refused until you do.',
+      unplanned: '⛔ You have seen what the user wrote, but you have not said what it changes. '
+               + '**Call doc_replan** with what you observed, what the document is now going to be, '
+               + 'and which part of your earlier plan you are dropping. '
+               + 'Writing stays refused until then.',
+      notice: (n) => `⛔ The user barged in. Since your last check they edited ${n} time(s) themselves.`
+            + ' Your writing tools were refused during that time, and they are STILL refused.'
+            + ' ⚠️ What they wrote changes what this document is.'
+            + ' **Now call doc_replan** with what you see, what the document is going to become,'
+            + ' and which part of your earlier plan you are dropping.'
+            + ' Nothing can be written until you do.',
+      replanNext: '⚠️ Your next edit must make this new plan visible, and it must work AROUND the '
+          + 'paragraphs the user owns — you cannot rewrite or delete those. Build on what they wrote '
+          + 'rather than replacing it.'
+    }
+  });
+
+  const OWNED = '⛔ That paragraph belongs to the user — they typed in it. '
+              + 'It can never be rewritten or deleted. Write around it: use doc_insert to add a '
+              + 'paragraph before or after, and leave theirs exactly as it is.';
+
+  // ── painting ──────────────────────────────────────────────
+  function render() {
+    if (docEl.children.length !== paras.length) {
+      docEl.innerHTML = '';
+      paras.forEach((p, i) => {
+        const d = document.createElement('div');
+        d.className = 'para'; d.contentEditable = 'true'; d.dataset.i = String(i);
+        d.textContent = p.text;
+        docEl.appendChild(d);
+      });
+    }
+    [...docEl.children].forEach((d, i) => {
+      d.dataset.i = String(i);
+      if (document.activeElement !== d && d.textContent !== paras[i].text) d.textContent = paras[i].text;
+      d.classList.toggle('mine', paras[i].by === 'you');
+    });
+    document.getElementById('title').textContent = title;
+  }
+
+  function paintTurn() {
+    const st = bi.state;
+    const m = {
+      'human-acting': ['block', '⛔ AI is blocked'],
+      'must-look':    ['you',   'You took the keyboard — AI is reviewing'],
+      'must-replan':  ['you',   'AI is updating the plan'],
+      'ready':        ['',      'Ready — AI may write']
+    }[st.phase] || ['', 'Ready — AI may write'];
+    turnEl.className = 'turn ' + m[0];
+    turnEl.textContent = aiUntil > Date.now() && st.phase === 'ready' ? 'AI is writing' : m[1];
+  }
+  let aiUntil = 0;
+  setInterval(paintTurn, 400);
+
+  function log(who, text) {
+    if (logEl.dataset.empty !== '1') { logEl.innerHTML = ''; logEl.dataset.empty = '1'; }
+    const li = document.createElement('li');
+    const cls = who === 'AI' ? 'ai' : who === 'You' ? 'you' : 'sys';
+    li.innerHTML = `<span class="who ${cls}">${who}</span><span><span class="t">`
+                 + new Date().toTimeString().slice(0,8) + `</span> ${text}</span>`;
+    logEl.prepend(li);
+    while (logEl.children.length > 120) logEl.lastChild.remove();
+    if (who === 'AI') { aiUntil = Date.now() + 1200; paintTurn(); }
+  }
+
+  function flash(i) {
+    const d = docEl.children[i];
+    if (!d) return;
+    d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash');
+  }
+
+  // ── the human types ───────────────────────────────────────
+  // One listener. This is the whole integration on the human side.
+  docEl.addEventListener('input', (e) => {
+    const d = e.target.closest('.para'); if (!d) return;
+    const i = +d.dataset.i;
+    paras[i].text = d.textContent;
+    if (paras[i].by !== 'you') { paras[i].by = 'you'; d.classList.add('mine'); }
+    bi.note('you', `edited paragraph ${i + 1}`);
+    bi.humanActed();
+    log('You', `Edited paragraph ${i + 1}`);
+  });
+
+  // ── the tools ─────────────────────────────────────────────
+  const idx = (v, max) => {
+    const n = Math.trunc(Number(v));
+    if (!Number.isFinite(n) || n < 1 || n > max) throw new Error(`index must be between 1 and ${max}`);
+    return n - 1;
+  };
+  const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 600);
+
+  const ACT = {
+    read() {
+      const out = {
+        title,
+        paragraphs: paras.map((p, i) => ({ n: i + 1, owner: p.by === 'you' ? 'user' : 'you', text: p.text })),
+        owned_by_user: paras.map((p, i) => p.by === 'you' ? i + 1 : 0).filter(Boolean),
+        rule: 'Paragraphs owned by the user can never be rewritten or deleted. Write around them.'
+      };
+      return Object.assign(out, bi.look());
+    },
+    replan(p) {
+      const r = bi.replan(p);
+      log('AI', `Updated the plan — ${r.new_plan}`);
+      return r;
+    },
+    rewrite(p) {
+      bi.guard();
+      const i = idx(p.n, paras.length);
+      if (paras[i].by === 'you') throw new Error(OWNED);
+      const text = clean(p.text);
+      if (!text) throw new Error('text is empty');
+      paras[i] = { text, by: 'ai' };
+      bi.note('ai', `rewrote paragraph ${i + 1}`);
+      render(); flash(i); log('AI', `Rewrote paragraph ${i + 1}`);
+      return { ok: true, n: i + 1, total: paras.length };
+    },
+    insert(p) {
+      bi.guard();
+      const text = clean(p.text);
+      if (!text) throw new Error('text is empty');
+      const at = p.after == null ? paras.length : idx(p.after, paras.length) + 1;
+      paras.splice(at, 0, { text, by: 'ai' });
+      bi.note('ai', `inserted a paragraph at ${at + 1}`);
+      render(); flash(at); log('AI', `Inserted paragraph ${at + 1}`);
+      return { ok: true, n: at + 1, total: paras.length };
+    },
+    remove(p) {
+      bi.guard();
+      const i = idx(p.n, paras.length);
+      if (paras[i].by === 'you') throw new Error(OWNED);
+      paras.splice(i, 1);
+      bi.note('ai', `deleted paragraph ${i + 1}`, true);
+      render(); log('AI', `Deleted paragraph ${i + 1}`);
+      return { ok: true, total: paras.length };
+    }
+  };
+
+  const str = (d) => ({ type: 'string', description: d });
+  const num = (d) => ({ type: 'number', description: d });
+
+  const TOOLS = [
+    { name: 'doc_read',
+      description: 'Read the document: the title, every paragraph with its number, and who owns it. '
+        + '**It also reports anything the user typed since you last called it**, so call it again '
+        + 'before you write and before you answer.',
+      inputSchema: { type: 'object', properties: {}, required: [] },
+      run: () => ACT.read(),
+      say: (_p, r) => r && r.interrupted_by_user ? 'Read the updated document'
+                    : r && r.owned_by_user && r.owned_by_user.length
+                      ? `Read the document — ${r.owned_by_user.length} paragraph(s) belong to the user`
+                      : 'Read the document' },
+
+    { name: 'doc_replan',
+      description: 'Declare how the user\'s edit changes what you are writing. '
+        + '**Required after doc_read reports an interruption — every writing tool stays refused '
+        + 'until you call this.** The new plan must absorb what they wrote, not merely tolerate it. '
+        + '⚠️ Write all three fields in ENGLISH.',
+      inputSchema: { type: 'object', properties: {
+          observed:   str('IN ENGLISH. What the user wrote, as you read it'),
+          new_plan:   str('IN ENGLISH. What the document is now going to be'),
+          abandoning: str('IN ENGLISH. The part of your earlier plan you are giving up') },
+        required: ['observed', 'new_plan', 'abandoning'] },
+      run: (p) => ACT.replan(p), say: () => null },
+
+    { name: 'doc_rewrite',
+      description: 'Replace one paragraph. n is its number, starting at 1. '
+        + '⚠️ **A paragraph the user has typed in belongs to them and can never be rewritten.** '
+        + 'Use doc_insert to write around it instead.',
+      inputSchema: { type: 'object', properties: {
+          n: num('paragraph number, from 1'), text: str('the replacement text') },
+        required: ['n', 'text'] },
+      run: (p) => ACT.rewrite(p), say: (p) => `Rewrote paragraph ${p.n}` },
+
+    { name: 'doc_insert',
+      description: 'Add a paragraph. after is the number to place it after; omit it to append at the end. '
+        + 'This is how you build on a paragraph the user owns without touching it.',
+      inputSchema: { type: 'object', properties: {
+          after: num('place it after this paragraph number; omit to append'), text: str('the new text') },
+        required: ['text'] },
+      run: (p) => ACT.insert(p), say: () => 'Inserted a paragraph' },
+
+    { name: 'doc_delete',
+      description: 'Remove one paragraph. ⚠️ A paragraph the user has typed in can never be deleted.',
+      inputSchema: { type: 'object', properties: { n: num('paragraph number, from 1') }, required: ['n'] },
+      run: (p) => ACT.remove(p), say: (p) => `Deleted paragraph ${p.n}` }
+  ];
+
+  // ── registration (same shape as the canvas) ───────────────
+  const argsOf = (a) => (!a || typeof a !== 'object') ? {}
+    : (a.arguments && typeof a.arguments === 'object') ? a.arguments
+    : (a.params    && typeof a.params    === 'object') ? a.params
+    : (a.input     && typeof a.input     === 'object') ? a.input : a;
+
+  const findMC = () => (typeof document !== 'undefined' && document.modelContext)
+                    || (typeof navigator !== 'undefined' && navigator.modelContext) || null;
+
+  async function registerOn(mc) {
+    let n = 0;
+    for (const t of TOOLS) {
+      try {
+        await mc.registerTool({
+          name: t.name, description: t.description, inputSchema: t.inputSchema,
+          execute: async (raw) => {
+            const p = argsOf(raw);
+            try {
+              const r = t.run(p);
+              const line = t.say(p, r); if (line) log('AI', line);
+              return { content: [{ type: 'text', text: JSON.stringify(r) }] };
+            } catch (err) {
+              const refused = err instanceof BargeIn.Refused;
+              log('AI', refused ? `⛔ Blocked ${t.name} — document changed by human`
+                                : `⛔ Blocked ${t.name} — ${err.message.slice(0, 60)}`);
+              return { content: [{ type: 'text', text: err.message }], isError: true };
+            }
+          }
+        });
+        n++;
+      } catch (err) { log('—', `Failed to register ${t.name}: ${err.message}`); }
+    }
+    statusEl.className = 'badge on';
+    statusEl.textContent = `WebMCP live — ${n}/${TOOLS.length} tools registered`;
+    log('—', `Handed ${n} tools to the agent`);
+  }
+
+  (function watch(t0) {
+    t0 = t0 || Date.now();
+    const mc = findMC();
+    if (mc && typeof mc.registerTool === 'function') return registerOn(mc);
+    if (Date.now() - t0 < 15000) {
+      statusEl.className = 'badge';
+      statusEl.textContent = `Checking for WebMCP… ${Math.round((Date.now() - t0) / 1000)}s`;
+      return void setTimeout(() => watch(t0), 500);
+    }
+    statusEl.className = 'badge off';
+    statusEl.textContent = 'No WebMCP — open this in an agent browser';
+  })();
+
+  render(); paintTurn();
+})();
+</script>
+</body>
+</html>

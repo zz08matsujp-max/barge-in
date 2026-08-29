@@ -65,6 +65,22 @@ Measured 2026-08-29, in the ChatGPT desktop app's built-in browser:
 WebMCP is strictly pull. The agent acts only when the conversation prompts it and it
 decides to call a tool. There is no `notify`, no event, no way up the pipe.
 
+### What about `requestUserInteraction`?
+
+The spec does have a human-in-the-loop hook: a tool can pause and ask the person to confirm
+before it continues. It is worth being explicit about why that is not what is happening here,
+because the two are opposite in shape.
+
+`requestUserInteraction` is **agent-initiated**. The agent decides to ask; the person waits in
+front of a dialog and says yes or no to something already drafted. That is *consent*.
+
+This page is **human-initiated**. The person acts whenever they like, without asking, and the
+agent finds out afterwards that it has been overruled. That is *pre-emption*.
+
+Both belong in a page people and agents share, and the spec currently offers only the first.
+Someone who is *making something* does not want to approve the agent's plan — they want to
+reach in and change it, and have the agent catch up. That is the gap this fills.
+
 So this page does three things instead.
 
 ### 1. If you cannot push, hand it over the next time you are pulled
@@ -345,8 +361,21 @@ the plan — and what it is dropping because of it.
 **A form being filled.** An agent fills fifteen fields; you correct the third while it
 works. Rule 4 becomes *a field the human has touched is never written again*.
 
-The rest — a spreadsheet, a slide deck, a whiteboard, a room layout, a CAD model — is the
-same four rules with different nouns.
+The first of those already runs, on a second page in this repo:
+[`examples/doc.html`](examples/doc.html) — a document a person and an agent write at the same
+time, with five tools (`doc_read`, `doc_replan`, `doc_rewrite`, `doc_insert`, `doc_delete`)
+and the same `barge-in.js` behind them. **Rule 4 changes shape there**: on the canvas it means
+the agent's paint goes underneath; in a document it means a paragraph you have typed in is
+*yours*, and the agent can never rewrite or delete it —
+
+```
+⛔ That paragraph belongs to the user — they typed in it. It can never be rewritten or
+   deleted. Write around it: use doc_insert to add a paragraph before or after, and leave
+   theirs exactly as it is.
+```
+
+— so it has to write around you. The rest (a spreadsheet, a slide deck, a whiteboard, a room
+layout, a CAD model) is the same four rules with different nouns again.
 
 ## Build
 
@@ -355,7 +384,8 @@ There is no build and there are no dependencies. Two files:
 | | |
 |---|---|
 | `barge-in.js` | the mechanism, ~13 KB, framework-free, usable on its own |
-| `index.html` | this demo: the canvas, the nine tools, the replay |
+| `index.html` | the canvas demo: nine tools and the replay |
+| `examples/doc.html` | the same mechanism on a shared document: five tools |
 
 Serve them over HTTPS from the same directory and open `index.html`.
 `index.ja.html` is the original Japanese version, kept for reference.
