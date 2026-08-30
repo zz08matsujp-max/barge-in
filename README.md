@@ -325,8 +325,13 @@ who touched the page last. Drop it in and give it your nouns:
 ```js
 const bi = BargeIn.create({ describeTool: 'doc_read', replanTool: 'doc_replan' });
 
-// 1 — tell it when the person acts
-editor.addEventListener('input', () => bi.humanActed());
+// 1 — say what the person did, and then that they acted
+//     note() is what look() reports back. Without it the agent is blocked
+//     and then told nothing changed, so it resumes its original plan.
+editor.addEventListener('input', () => {
+  bi.note('you', 'edited a paragraph');
+  bi.humanActed();
+});
 
 // 2 — guard every tool that writes
 function doc_insert(p) {
@@ -348,6 +353,11 @@ bulk apply; `bi.phase` — `ready` · `human-acting` · `must-look` · `must-rep
 `agent-working` · `held` — is what a status indicator reads; `bi.hold(reason)` blocks the
 agent for a reason of your own; `bi.events` is the history the replay is built from. Every
 message the agent reads can be replaced through `messages`.
+
+⚠️ **`bi.note(by, what)` is not optional.** `look()` reports the `what` strings recorded
+for `'you'`, and arms the replan gate from them. A page that calls `humanActed()` without a
+preceding `note('you', …)` will refuse the agent's next call and then tell it that nothing
+changed — which is the exact failure rule 6 exists to prevent.
 
 ### Where this matters more than on a canvas
 
@@ -410,16 +420,29 @@ four rules with different nouns again.
 
 ## Build
 
-There is no build and there are no dependencies. Two files:
+There is no build and there are no dependencies. Three files:
 
 | | |
 |---|---|
 | `barge-in.js` | the mechanism, ~13 KB, framework-free, usable on its own |
 | `index.html` | the canvas demo: nine tools and the replay |
-| `examples/doc.html` | the same mechanism on a shared document: five tools |
+| `examples/doc.html` | the same mechanism on a shared document: six tools |
 
 Serve them over HTTPS from the same directory and open `index.html`.
 `index.ja.html` is the original Japanese version, kept for reference.
+
+### Tests
+
+```
+node --test
+```
+
+Node 18 or newer, nothing to install. Twenty-five checks in two files.
+`test/barge-in.test.mjs` holds the mechanism to the rules — that a refusal really refuses,
+that `look()` reports what the person did, that looking alone never unlocks, that a plan
+giving nothing up is rejected, and that barging in mid-batch drops the remainder for good.
+`test/pages.test.mjs` checks the other kind of mistake: that the pages, this README and the
+tool counts still agree with each other.
 
 ## License
 
